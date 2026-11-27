@@ -1,0 +1,6 @@
+{
+  "name": "CLEARMD MANAGEMENT",
+  "description": "Phần mềm quản lý phòng khám da liễu chuyên nghiệp: lịch hẹn, khách hàng quốc tế, dịch vụ, thanh toán đa tiền tệ, thu chi, công nợ và báo cáo tài chính.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

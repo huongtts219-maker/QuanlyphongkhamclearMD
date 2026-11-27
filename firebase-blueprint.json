@@ -1,0 +1,333 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Tài khoản người dùng hệ thống (Chủ phòng khám hoặc Nhân viên lễ tân) kèm phân quyền chi tiết.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "email": { "type": "string", "maxLength": 200, "description": "Email (có thể trống nếu đăng nhập bằng SĐT)" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32, "description": "Số điện thoại định dạng quốc tế E.164 (VD: +84...)" },
+        "role": { "type": "string", "enum": ["owner", "receptionist", "pending"] },
+        "isActive": { "type": "boolean" },
+        "permissions": { "type": "object", "description": "Cờ phân quyền chi tiết cho nhân viên" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "clinicId", "email", "displayName", "role", "isActive", "permissions", "createdAt", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Cấu hình phân quyền cấp trước theo email cho nhân viên trước khi đăng nhập lần đầu.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["owner", "receptionist"] },
+        "isActive": { "type": "boolean" },
+        "permissions": { "type": "object" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "email", "displayName", "role", "isActive", "permissions", "createdBy", "createdAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Hồ sơ khách hàng quốc tế và trong nước của phòng khám da liễu.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "code": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 200 },
+        "nationality": { "type": "string", "maxLength": 80 },
+        "dateOfBirth": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "isDeleted": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "code", "fullName", "phone", "nationality", "isDeleted", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Service": {
+      "title": "Service",
+      "description": "Danh mục dịch vụ điều trị da liễu và giá niêm yết mặc định (VND).",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "code": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "description": { "type": "string", "maxLength": 600 },
+        "defaultPriceVnd": { "type": "integer" },
+        "durationMinutes": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "code", "name", "defaultPriceVnd", "durationMinutes", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Lịch hẹn khám và thực hiện dịch vụ cho khách hàng.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "code": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerCode": { "type": "string", "maxLength": 32 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "serviceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "appointmentDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "startTime": { "type": "string", "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "endTime": { "type": "string", "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "durationMinutes": { "type": "integer" },
+        "providerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "estimatedPriceVnd": { "type": "integer" },
+        "status": { "type": "string", "enum": ["booked", "confirmed", "arrived", "completed", "cancelled", "no_show"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "conflictOverridden": { "type": "boolean" },
+        "isDeleted": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "code", "customerId", "customerName", "serviceId", "serviceName", "appointmentDate", "startTime", "endTime", "durationMinutes", "providerName", "estimatedPriceVnd", "status", "conflictOverridden", "isDeleted", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Hóa đơn dịch vụ đã hoàn thành, lưu giá thực tế độc lập với bảng giá hiện hành.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "code": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "appointmentId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerCode": { "type": "string", "maxLength": 32 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "serviceDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "items": { "type": "array", "description": "Danh sách dịch vụ thực hiện (tối đa 20 dòng)" },
+        "subtotalVnd": { "type": "integer" },
+        "discountVnd": { "type": "integer" },
+        "totalVnd": { "type": "integer" },
+        "paidVnd": { "type": "integer" },
+        "refundedVnd": { "type": "integer" },
+        "netPaidVnd": { "type": "integer" },
+        "debtVnd": { "type": "integer" },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "partial", "paid", "refunded"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "isLocked": { "type": "boolean" },
+        "isDeleted": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "code", "customerId", "customerName", "serviceDate", "items", "subtotalVnd", "discountVnd", "totalVnd", "paidVnd", "refundedVnd", "netPaidVnd", "debtVnd", "paymentStatus", "isLocked", "isDeleted", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Giao dịch thanh toán, điều chỉnh hoặc hoàn tiền bất biến gắn với hóa đơn, lưu tỷ giá tại thời điểm thanh toán.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "code": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "invoiceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceCode": { "type": "string", "maxLength": 32 },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "paymentDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "paidAtIso": { "type": "string", "maxLength": 40 },
+        "type": { "type": "string", "enum": ["payment", "refund", "adjustment"] },
+        "amountOriginal": { "type": "number" },
+        "currencyCode": { "type": "string", "minLength": 3, "maxLength": 10, "pattern": "^[A-Z]{3,10}$" },
+        "exchangeRateToVnd": { "type": "number" },
+        "amountVnd": { "type": "integer" },
+        "paymentMethodId": { "type": "string", "maxLength": 64 },
+        "paymentMethodName": { "type": "string", "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "adjustmentReason": { "type": "string", "maxLength": 600 },
+        "relatedPaymentId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "code", "invoiceId", "invoiceCode", "customerId", "customerName", "paymentDate", "paidAtIso", "type", "amountOriginal", "currencyCode", "exchangeRateToVnd", "amountVnd", "paymentMethodId", "paymentMethodName", "createdBy", "createdByName", "createdAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Phiếu chi và khoản thu ngoài hóa đơn trong sổ thu chi hàng ngày.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "code": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "entryType": { "type": "string", "enum": ["expense", "other_income"] },
+        "entryDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "amountOriginal": { "type": "number" },
+        "currencyCode": { "type": "string", "minLength": 3, "maxLength": 10, "pattern": "^[A-Z]{3,10}$" },
+        "exchangeRateToVnd": { "type": "number" },
+        "amountVnd": { "type": "integer" },
+        "paymentMethodId": { "type": "string", "maxLength": 64 },
+        "paymentMethodName": { "type": "string", "maxLength": 100 },
+        "performedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "isDeleted": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "code", "entryType", "entryDate", "title", "category", "amountOriginal", "currencyCode", "exchangeRateToVnd", "amountVnd", "paymentMethodId", "paymentMethodName", "performedByName", "isDeleted", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Currency": {
+      "title": "Currency",
+      "description": "Danh mục loại tiền tệ hỗ trợ thanh toán.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "code": { "type": "string", "minLength": 3, "maxLength": 10, "pattern": "^[A-Z]{3,10}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "decimalPlaces": { "type": "integer" },
+        "isBase": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "code", "name", "symbol", "decimalPlaces", "isBase", "isActive", "updatedAt"]
+    },
+    "ExchangeRate": {
+      "title": "ExchangeRate",
+      "description": "Lịch sử và tỷ giá quy đổi ngoại tệ sang VND.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "currencyCode": { "type": "string", "minLength": 3, "maxLength": 10, "pattern": "^[A-Z]{3,10}$" },
+        "rateToVnd": { "type": "number" },
+        "effectiveDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "isCurrent": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "currencyCode", "rateToVnd", "effectiveDate", "isCurrent", "updatedBy", "updatedByName", "createdAt"]
+    },
+    "PaymentMethod": {
+      "title": "PaymentMethod",
+      "description": "Danh mục phương thức thanh toán.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "code": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "code", "name", "isActive", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Nhật ký kiểm toán bất biến ghi nhận các thay đổi quan trọng về tài chính, lịch hẹn và tài khoản.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "entityCode": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "performedBy": { "type": "string", "maxLength": 128 },
+        "performedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "action", "entityType", "entityId", "summary", "performedBy", "performedByName", "createdAt"]
+    },
+    "ClinicSettings": {
+      "title": "ClinicSettings",
+      "description": "Cấu hình chung của phòng khám CLEARMD MANAGEMENT.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
+        "clinicName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 200 },
+        "timezone": { "type": "string", "maxLength": 60 },
+        "reminderMinutesBefore": { "type": "integer" },
+        "providers": { "type": "array", "description": "Danh sách bác sĩ / kỹ thuật viên (tối đa 50)" },
+        "expenseCategories": { "type": "array", "description": "Danh mục chi phí (tối đa 30)" },
+        "otherIncomeCategories": { "type": "array", "description": "Danh mục thu ngoài hóa đơn (tối đa 20)" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "clinicName", "timezone", "reminderMinutesBefore", "providers", "expenseCategories", "otherIncomeCategories", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Tài khoản và phân quyền người dùng"
+    },
+    "/staff_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Phân quyền cấp trước theo email nhân viên"
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Danh sách hồ sơ khách hàng"
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/Service" },
+      "description": "Danh mục dịch vụ da liễu"
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Lịch hẹn khám và điều trị"
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Hóa đơn dịch vụ đã hoàn thành"
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Lịch sử giao dịch thanh toán và hoàn tiền bất biến"
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Sổ thu chi (phiếu chi và thu khác)"
+    },
+    "/currencies/{currencyCode}": {
+      "schema": { "$ref": "#/entities/Currency" },
+      "description": "Danh mục tiền tệ"
+    },
+    "/exchange_rates/{rateId}": {
+      "schema": { "$ref": "#/entities/ExchangeRate" },
+      "description": "Lịch sử tỷ giá ngoại tệ"
+    },
+    "/payment_methods/{methodId}": {
+      "schema": { "$ref": "#/entities/PaymentMethod" },
+      "description": "Danh mục phương thức thanh toán"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Nhật ký kiểm toán bất biến"
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/ClinicSettings" },
+      "description": "Cài đặt chung phòng khám"
+    }
+  }
+}

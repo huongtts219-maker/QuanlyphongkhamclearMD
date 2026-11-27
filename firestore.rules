@@ -1,0 +1,687 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isPhoneVerified() {
+      return isSignedIn() &&
+        'phone_number' in request.auth.token &&
+        request.auth.token.phone_number is string &&
+        request.auth.token.phone_number.size() >= 8;
+    }
+
+    function isVerified() {
+      return isEmailVerified() || isPhoneVerified();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedOwner() {
+      return isEmailVerified() && request.auth.token.email == 'huongtts.219@gmail.com';
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isOwner() {
+      return isBootstrappedOwner() || (
+        isVerified() && userDocExists() && userDoc().role == 'owner' && userDoc().isActive == true
+      );
+    }
+
+    function isActiveStaff() {
+      return isOwner() || (
+        isVerified() && userDocExists() && userDoc().isActive == true &&
+        (userDoc().role == 'owner' || userDoc().role == 'receptionist')
+      );
+    }
+
+    function hasPerm(permKey) {
+      return isOwner() || (
+        isActiveStaff() &&
+        userDoc().permissions is map &&
+        userDoc().permissions[permKey] == true
+      );
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isTimeHm(val) {
+      return val is string && val.size() == 5 && val.matches('^\\d{2}:\\d{2}$');
+    }
+
+    function isClinicId(val) {
+      return val is string && val == 'clearmd_main';
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (Pillar 2: Anti-Update-Gap)
+    // =========================================================================
+    function isValidPermissionsMap(p) {
+      return p is map &&
+        p.keys().hasOnly([
+          'canAddCustomer', 'canEditCustomer', 'canCreateAppointment',
+          'canEditAppointment', 'canUpdateAppointmentStatus', 'canCompleteService',
+          'canRecordPayment', 'canViewPayments', 'canViewReports',
+          'canOverrideConflict', 'canManageExpenses', 'canOverpayOrRefund'
+        ]);
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'clinicId', 'email', 'displayName', 'role', 'isActive', 'permissions', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'clinicId', 'email', 'displayName', 'phone', 'role', 'isActive', 'permissions', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isClinicId(data.clinicId) &&
+        isOptString(data.email, 200) &&
+        isNonEmptyString(data.displayName, 120) &&
+        (!('phone' in data) || isOptString(data.phone, 32)) &&
+        (data.email.size() >= 1 || ('phone' in data && data.phone.size() >= 8)) &&
+        data.role in ['owner', 'receptionist', 'pending'] &&
+        data.isActive is bool &&
+        isValidPermissionsMap(data.permissions) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll([
+          'clinicId', 'email', 'displayName', 'role', 'isActive', 'permissions', 'createdBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clinicId', 'email', 'displayName', 'phone', 'role', 'isActive', 'permissions', 'createdBy', 'createdAt'
+        ]) &&
+        isClinicId(data.clinicId) &&
+        isNonEmptyString(data.email, 200) &&
+        isNonEmptyString(data.displayName, 120) &&
+        (!('phone' in data) || isOptString(data.phone, 32)) &&
+        data.role in ['owner', 'receptionist'] &&
+        data.isActive is bool &&
+        isValidPermissionsMap(data.permissions) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll([
+          'clinicId', 'code', 'fullName', 'phone', 'nationality', 'isDeleted', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clinicId', 'code', 'fullName', 'phone', 'whatsapp', 'email', 'nationality',
+          'dateOfBirth', 'address', 'notes', 'isDeleted', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isClinicId(data.clinicId) &&
+        isNonEmptyString(data.code, 32) && data.code.matches('^[A-Z0-9_\\-]+$') &&
+        isNonEmptyString(data.fullName, 150) &&
+        isOptString(data.phone, 40) &&
+        (!('whatsapp' in data) || isOptString(data.whatsapp, 40)) &&
+        (!('email' in data) || isOptString(data.email, 200)) &&
+        isNonEmptyString(data.nationality, 80) &&
+        (!('dateOfBirth' in data) || isOptString(data.dateOfBirth, 20)) &&
+        (!('address' in data) || isOptString(data.address, 300)) &&
+        (!('notes' in data) || isOptString(data.notes, 1000)) &&
+        data.isDeleted is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll([
+          'clinicId', 'code', 'name', 'defaultPriceVnd', 'durationMinutes', 'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clinicId', 'code', 'name', 'description', 'defaultPriceVnd', 'durationMinutes', 'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isClinicId(data.clinicId) &&
+        isNonEmptyString(data.code, 32) && data.code.matches('^[A-Z0-9_\\-]+$') &&
+        isNonEmptyString(data.name, 150) &&
+        (!('description' in data) || isOptString(data.description, 600)) &&
+        data.defaultPriceVnd is int && data.defaultPriceVnd >= 0 && data.defaultPriceVnd <= 2000000000 &&
+        data.durationMinutes is int && data.durationMinutes >= 5 && data.durationMinutes <= 600 &&
+        data.isActive is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll([
+          'clinicId', 'code', 'customerId', 'customerName', 'serviceId', 'serviceName',
+          'appointmentDate', 'startTime', 'endTime', 'durationMinutes', 'providerName',
+          'estimatedPriceVnd', 'status', 'conflictOverridden', 'isDeleted', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clinicId', 'code', 'customerId', 'customerCode', 'customerName', 'serviceId', 'serviceName',
+          'appointmentDate', 'startTime', 'endTime', 'durationMinutes', 'providerName',
+          'estimatedPriceVnd', 'status', 'notes', 'invoiceId', 'conflictOverridden', 'isDeleted',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isClinicId(data.clinicId) &&
+        isNonEmptyString(data.code, 32) && data.code.matches('^[A-Z0-9_\\-]+$') &&
+        isValidId(data.customerId) &&
+        (!('customerCode' in data) || isOptString(data.customerCode, 32)) &&
+        isNonEmptyString(data.customerName, 150) &&
+        isValidId(data.serviceId) &&
+        isNonEmptyString(data.serviceName, 150) &&
+        isIsoDate(data.appointmentDate) &&
+        isTimeHm(data.startTime) &&
+        isTimeHm(data.endTime) &&
+        data.durationMinutes is int && data.durationMinutes >= 5 && data.durationMinutes <= 600 &&
+        isNonEmptyString(data.providerName, 120) &&
+        data.estimatedPriceVnd is int && data.estimatedPriceVnd >= 0 && data.estimatedPriceVnd <= 2000000000 &&
+        data.status in ['booked', 'confirmed', 'arrived', 'completed', 'cancelled', 'no_show'] &&
+        (!('notes' in data) || isOptString(data.notes, 1000)) &&
+        (!('invoiceId' in data) || isOptString(data.invoiceId, 128)) &&
+        data.conflictOverridden is bool &&
+        data.isDeleted is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll([
+          'clinicId', 'code', 'customerId', 'customerName', 'serviceDate', 'items',
+          'subtotalVnd', 'discountVnd', 'totalVnd', 'paidVnd', 'refundedVnd',
+          'netPaidVnd', 'debtVnd', 'paymentStatus', 'isLocked', 'isDeleted',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clinicId', 'code', 'appointmentId', 'customerId', 'customerCode', 'customerName',
+          'serviceDate', 'items', 'subtotalVnd', 'discountVnd', 'totalVnd', 'paidVnd',
+          'refundedVnd', 'netPaidVnd', 'debtVnd', 'paymentStatus', 'notes', 'isLocked',
+          'isDeleted', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isClinicId(data.clinicId) &&
+        isNonEmptyString(data.code, 32) && data.code.matches('^[A-Z0-9_\\-]+$') &&
+        (!('appointmentId' in data) || isOptString(data.appointmentId, 128)) &&
+        isValidId(data.customerId) &&
+        (!('customerCode' in data) || isOptString(data.customerCode, 32)) &&
+        isNonEmptyString(data.customerName, 150) &&
+        isIsoDate(data.serviceDate) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 20 && data.items[0] is map &&
+        data.subtotalVnd is int && data.subtotalVnd >= 0 &&
+        data.discountVnd is int && data.discountVnd >= 0 && data.discountVnd <= data.subtotalVnd &&
+        data.totalVnd is int && data.totalVnd == (data.subtotalVnd - data.discountVnd) &&
+        data.paidVnd is int && data.paidVnd >= 0 &&
+        data.refundedVnd is int && data.refundedVnd >= 0 &&
+        data.netPaidVnd is int && data.netPaidVnd == (data.paidVnd - data.refundedVnd) &&
+        data.debtVnd is int && data.debtVnd >= 0 &&
+        data.paymentStatus in ['unpaid', 'partial', 'paid', 'refunded'] &&
+        (!('notes' in data) || isOptString(data.notes, 1000)) &&
+        data.isLocked is bool &&
+        data.isDeleted is bool &&
+        isValidId(data.createdBy) &&
+        isNonEmptyString(data.createdByName, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll([
+          'clinicId', 'code', 'invoiceId', 'invoiceCode', 'customerId', 'customerName',
+          'paymentDate', 'paidAtIso', 'type', 'amountOriginal', 'currencyCode',
+          'exchangeRateToVnd', 'amountVnd', 'paymentMethodId', 'paymentMethodName',
+          'createdBy', 'createdByName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clinicId', 'code', 'invoiceId', 'invoiceCode', 'customerId', 'customerName',
+          'paymentDate', 'paidAtIso', 'type', 'amountOriginal', 'currencyCode',
+          'exchangeRateToVnd', 'amountVnd', 'paymentMethodId', 'paymentMethodName',
+          'notes', 'adjustmentReason', 'relatedPaymentId', 'createdBy', 'createdByName', 'createdAt'
+        ]) &&
+        isClinicId(data.clinicId) &&
+        isNonEmptyString(data.code, 32) && data.code.matches('^[A-Z0-9_\\-]+$') &&
+        isValidId(data.invoiceId) &&
+        isNonEmptyString(data.invoiceCode, 32) &&
+        isValidId(data.customerId) &&
+        isNonEmptyString(data.customerName, 150) &&
+        isIsoDate(data.paymentDate) &&
+        isNonEmptyString(data.paidAtIso, 40) &&
+        data.type in ['payment', 'refund', 'adjustment'] &&
+        (data.amountOriginal is int || data.amountOriginal is float) && data.amountOriginal > 0 &&
+        isNonEmptyString(data.currencyCode, 10) && data.currencyCode.matches('^[A-Z]{3,10}$') &&
+        (data.exchangeRateToVnd is int || data.exchangeRateToVnd is float) && data.exchangeRateToVnd > 0 &&
+        data.amountVnd is int && data.amountVnd > 0 &&
+        isNonEmptyString(data.paymentMethodId, 64) &&
+        isNonEmptyString(data.paymentMethodName, 100) &&
+        (!('notes' in data) || isOptString(data.notes, 600)) &&
+        (!('adjustmentReason' in data) || isOptString(data.adjustmentReason, 600)) &&
+        (!('relatedPaymentId' in data) || isOptString(data.relatedPaymentId, 128)) &&
+        isValidId(data.createdBy) &&
+        isNonEmptyString(data.createdByName, 120) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll([
+          'clinicId', 'code', 'entryType', 'entryDate', 'title', 'category',
+          'amountOriginal', 'currencyCode', 'exchangeRateToVnd', 'amountVnd',
+          'paymentMethodId', 'paymentMethodName', 'performedByName', 'isDeleted',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clinicId', 'code', 'entryType', 'entryDate', 'title', 'category',
+          'amountOriginal', 'currencyCode', 'exchangeRateToVnd', 'amountVnd',
+          'paymentMethodId', 'paymentMethodName', 'performedByName', 'notes', 'isDeleted',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isClinicId(data.clinicId) &&
+        isNonEmptyString(data.code, 32) && data.code.matches('^[A-Z0-9_\\-]+$') &&
+        data.entryType in ['expense', 'other_income'] &&
+        isIsoDate(data.entryDate) &&
+        isNonEmptyString(data.title, 200) &&
+        isNonEmptyString(data.category, 100) &&
+        (data.amountOriginal is int || data.amountOriginal is float) && data.amountOriginal > 0 &&
+        isNonEmptyString(data.currencyCode, 10) && data.currencyCode.matches('^[A-Z]{3,10}$') &&
+        (data.exchangeRateToVnd is int || data.exchangeRateToVnd is float) && data.exchangeRateToVnd > 0 &&
+        data.amountVnd is int && data.amountVnd > 0 &&
+        isNonEmptyString(data.paymentMethodId, 64) &&
+        isNonEmptyString(data.paymentMethodName, 100) &&
+        isNonEmptyString(data.performedByName, 120) &&
+        (!('notes' in data) || isOptString(data.notes, 600)) &&
+        data.isDeleted is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCurrency(data) {
+      return data.keys().hasAll([
+          'clinicId', 'code', 'name', 'symbol', 'decimalPlaces', 'isBase', 'isActive', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clinicId', 'code', 'name', 'symbol', 'decimalPlaces', 'isBase', 'isActive', 'updatedAt'
+        ]) &&
+        isClinicId(data.clinicId) &&
+        isNonEmptyString(data.code, 10) && data.code.matches('^[A-Z]{3,10}$') &&
+        isNonEmptyString(data.name, 80) &&
+        isNonEmptyString(data.symbol, 10) &&
+        data.decimalPlaces is int && data.decimalPlaces >= 0 && data.decimalPlaces <= 4 &&
+        data.isBase is bool &&
+        data.isActive is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExchangeRate(data) {
+      return data.keys().hasAll([
+          'clinicId', 'currencyCode', 'rateToVnd', 'effectiveDate', 'isCurrent', 'updatedBy', 'updatedByName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clinicId', 'currencyCode', 'rateToVnd', 'effectiveDate', 'isCurrent', 'updatedBy', 'updatedByName', 'notes', 'createdAt'
+        ]) &&
+        isClinicId(data.clinicId) &&
+        isNonEmptyString(data.currencyCode, 10) && data.currencyCode.matches('^[A-Z]{3,10}$') &&
+        (data.rateToVnd is int || data.rateToVnd is float) && data.rateToVnd > 0 &&
+        isIsoDate(data.effectiveDate) &&
+        data.isCurrent is bool &&
+        isValidId(data.updatedBy) &&
+        isNonEmptyString(data.updatedByName, 120) &&
+        (!('notes' in data) || isOptString(data.notes, 300)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPaymentMethod(data) {
+      return data.keys().hasAll([
+          'clinicId', 'code', 'name', 'isActive', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clinicId', 'code', 'name', 'isActive', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        isClinicId(data.clinicId) &&
+        isNonEmptyString(data.code, 32) && data.code.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isNonEmptyString(data.name, 100) &&
+        data.isActive is bool &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'clinicId', 'action', 'entityType', 'entityId', 'summary', 'performedBy', 'performedByName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clinicId', 'action', 'entityType', 'entityId', 'entityCode', 'summary', 'reason', 'performedBy', 'performedByName', 'createdAt'
+        ]) &&
+        isClinicId(data.clinicId) &&
+        isNonEmptyString(data.action, 80) &&
+        isNonEmptyString(data.entityType, 60) &&
+        isNonEmptyString(data.entityId, 128) &&
+        (!('entityCode' in data) || isOptString(data.entityCode, 40)) &&
+        isNonEmptyString(data.summary, 500) &&
+        (!('reason' in data) || isOptString(data.reason, 500)) &&
+        isValidId(data.performedBy) &&
+        isNonEmptyString(data.performedByName, 120) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'clinicId', 'clinicName', 'timezone', 'reminderMinutesBefore', 'providers', 'expenseCategories', 'otherIncomeCategories', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clinicId', 'clinicName', 'address', 'phone', 'email', 'timezone', 'reminderMinutesBefore', 'providers', 'expenseCategories', 'otherIncomeCategories', 'updatedAt'
+        ]) &&
+        isClinicId(data.clinicId) &&
+        isNonEmptyString(data.clinicName, 150) &&
+        (!('address' in data) || isOptString(data.address, 300)) &&
+        (!('phone' in data) || isOptString(data.phone, 40)) &&
+        (!('email' in data) || isOptString(data.email, 200)) &&
+        isNonEmptyString(data.timezone, 60) &&
+        data.reminderMinutesBefore is int && data.reminderMinutesBefore >= 5 && data.reminderMinutesBefore <= 1440 &&
+        data.providers is list && data.providers.size() >= 1 && data.providers.size() <= 50 && data.providers[0] is string &&
+        data.expenseCategories is list && data.expenseCategories.size() >= 1 && data.expenseCategories.size() <= 30 && data.expenseCategories[0] is string &&
+        data.otherIncomeCategories is list && data.otherIncomeCategories.size() >= 1 && data.otherIncomeCategories.size() <= 20 && data.otherIncomeCategories[0] is string &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION RULES
+    // =========================================================================
+
+    // 1. Users (PII isolated to self or owner)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isOwner());
+      allow list: if isOwner() && existing().clinicId == 'clearmd_main';
+      allow create: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isOwner() ||
+          (isBootstrappedOwner() && request.auth.uid == userId && incoming().role == 'owner' && incoming().isActive == true) ||
+          (isVerified() && request.auth.uid == userId && incoming().role == 'pending' && incoming().isActive == false)
+        );
+      allow update: if isVerified() && isValidId(userId) && isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().clinicId == existing().clinicId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isOwner() ||
+          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // 2. Staff Invites (Owner manages; invited verified user can read their own invite doc)
+    match /staff_invites/{inviteId} {
+      allow get: if isVerified() && isValidId(inviteId) && (isOwner() || (isEmailVerified() && existing().email == request.auth.token.email));
+      allow list: if isOwner() && existing().clinicId == 'clearmd_main';
+      allow create: if isOwner() && isValidId(inviteId) && isValidStaffInvite(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isOwner() && isValidId(inviteId) && isValidStaffInvite(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isOwner() && isValidId(inviteId);
+    }
+
+    // 3. Customers
+    match /customers/{customerId} {
+      allow get: if isActiveStaff() && isValidId(customerId) && existing().clinicId == 'clearmd_main';
+      allow list: if isActiveStaff() && existing().clinicId == 'clearmd_main';
+      allow create: if isValidId(customerId) && isValidCustomer(incoming()) &&
+        hasPerm('canAddCustomer') &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(customerId) && isValidCustomer(incoming()) &&
+        incoming().clinicId == existing().clinicId &&
+        incoming().code == existing().code &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isOwner() ||
+          (hasPerm('canEditCustomer') && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'phone', 'whatsapp', 'email', 'nationality', 'dateOfBirth', 'address', 'notes', 'updatedAt'
+          ]))
+        );
+      allow delete: if false;
+    }
+
+    // 4. Services (Owner manages; active staff can read)
+    match /services/{serviceId} {
+      allow get: if isActiveStaff() && isValidId(serviceId) && existing().clinicId == 'clearmd_main';
+      allow list: if isActiveStaff() && existing().clinicId == 'clearmd_main';
+      allow create: if isOwner() && isValidId(serviceId) && isValidService(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() && isValidId(serviceId) && isValidService(incoming()) &&
+        incoming().clinicId == existing().clinicId &&
+        incoming().code == existing().code &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 5. Appointments
+    match /appointments/{appointmentId} {
+      allow get: if isActiveStaff() && isValidId(appointmentId) && existing().clinicId == 'clearmd_main';
+      allow list: if isActiveStaff() && existing().clinicId == 'clearmd_main';
+      allow create: if isValidId(appointmentId) && isValidAppointment(incoming()) &&
+        hasPerm('canCreateAppointment') &&
+        (!incoming().conflictOverridden || hasPerm('canOverrideConflict')) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (exists(/databases/$(database)/documents/customers/$(incoming().customerId)) ||
+         existsAfter(/databases/$(database)/documents/customers/$(incoming().customerId))) &&
+        (exists(/databases/$(database)/documents/services/$(incoming().serviceId)) ||
+         existsAfter(/databases/$(database)/documents/services/$(incoming().serviceId)));
+      allow update: if isValidId(appointmentId) && isValidAppointment(incoming()) &&
+        incoming().clinicId == existing().clinicId &&
+        incoming().code == existing().code &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isOwner() ||
+          // Action: Update status only (non-terminal unless owner)
+          (existing().status != 'completed' && hasPerm('canUpdateAppointmentStatus') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Action: Complete service and link invoice
+          (existing().status != 'completed' && hasPerm('canCompleteService') &&
+            incoming().status == 'completed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'invoiceId', 'updatedAt'])) ||
+          // Action: Edit / reschedule appointment (non-terminal)
+          (existing().status != 'completed' && hasPerm('canEditAppointment') &&
+            (!incoming().conflictOverridden || hasPerm('canOverrideConflict')) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'serviceId', 'serviceName', 'appointmentDate', 'startTime', 'endTime',
+              'durationMinutes', 'providerName', 'estimatedPriceVnd', 'status', 'notes', 'conflictOverridden', 'updatedAt'
+            ]))
+        );
+      allow delete: if false;
+    }
+
+    // 6. Invoices (Protected once paid/locked; only created when service is completed)
+    match /invoices/{invoiceId} {
+      allow get: if isActiveStaff() && isValidId(invoiceId) && existing().clinicId == 'clearmd_main';
+      allow list: if isActiveStaff() && existing().clinicId == 'clearmd_main';
+      allow create: if isValidId(invoiceId) && isValidInvoice(incoming()) &&
+        hasPerm('canCompleteService') &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (exists(/databases/$(database)/documents/customers/$(incoming().customerId)) ||
+         existsAfter(/databases/$(database)/documents/customers/$(incoming().customerId)));
+      allow update: if isValidId(invoiceId) && isValidInvoice(incoming()) &&
+        incoming().clinicId == existing().clinicId &&
+        incoming().code == existing().code &&
+        incoming().customerId == existing().customerId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isOwner() ||
+          // Action: Record payment totals on unpaid/partial invoice
+          (existing().isLocked == false && existing().paymentStatus != 'paid' && existing().paymentStatus != 'refunded' &&
+            hasPerm('canRecordPayment') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'paidVnd', 'refundedVnd', 'netPaidVnd', 'debtVnd', 'paymentStatus', 'isLocked', 'updatedAt'
+            ])) ||
+          // Action: Refund / adjustment with explicit permission
+          (hasPerm('canOverpayOrRefund') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'paidVnd', 'refundedVnd', 'netPaidVnd', 'debtVnd', 'paymentStatus', 'isLocked', 'notes', 'updatedAt'
+            ]))
+        );
+      allow delete: if false;
+    }
+
+    // 7. Payments (Strictly append-only; NEVER updated or deleted!)
+    match /payments/{paymentId} {
+      allow get: if isActiveStaff() && isValidId(paymentId) &&
+        (isOwner() || hasPerm('canViewPayments') || hasPerm('canRecordPayment')) &&
+        existing().clinicId == 'clearmd_main';
+      allow list: if isActiveStaff() &&
+        (isOwner() || hasPerm('canViewPayments') || hasPerm('canRecordPayment')) &&
+        existing().clinicId == 'clearmd_main';
+      allow create: if isValidId(paymentId) && isValidPayment(incoming()) &&
+        ((incoming().type == 'payment' && hasPerm('canRecordPayment')) ||
+         ((incoming().type == 'refund' || incoming().type == 'adjustment') && hasPerm('canOverpayOrRefund'))) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId)) ||
+         existsAfter(/databases/$(database)/documents/invoices/$(incoming().invoiceId)));
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 8. Expenses & Other Income (Cashbook)
+    match /expenses/{expenseId} {
+      allow get: if isActiveStaff() && isValidId(expenseId) &&
+        (isOwner() || hasPerm('canManageExpenses') || hasPerm('canViewReports')) &&
+        existing().clinicId == 'clearmd_main';
+      allow list: if isActiveStaff() &&
+        (isOwner() || hasPerm('canManageExpenses') || hasPerm('canViewReports')) &&
+        existing().clinicId == 'clearmd_main';
+      allow create: if isValidId(expenseId) && isValidExpense(incoming()) &&
+        hasPerm('canManageExpenses') &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(expenseId) && isValidExpense(incoming()) &&
+        incoming().clinicId == existing().clinicId &&
+        incoming().code == existing().code &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isOwner() ||
+          (hasPerm('canManageExpenses') && incoming().diff(existing()).affectedKeys().hasOnly([
+            'entryDate', 'title', 'category', 'amountOriginal', 'currencyCode',
+            'exchangeRateToVnd', 'amountVnd', 'paymentMethodId', 'paymentMethodName',
+            'performedByName', 'notes', 'updatedAt'
+          ]))
+        );
+      allow delete: if false;
+    }
+
+    // 9. Currencies
+    match /currencies/{currencyCode} {
+      allow get: if isActiveStaff() && isValidId(currencyCode) && existing().clinicId == 'clearmd_main';
+      allow list: if isActiveStaff() && existing().clinicId == 'clearmd_main';
+      allow create: if isOwner() && isValidId(currencyCode) && isValidCurrency(incoming()) &&
+        incoming().code == currencyCode &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() && isValidId(currencyCode) && isValidCurrency(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 10. Exchange Rates
+    match /exchange_rates/{rateId} {
+      allow get: if isActiveStaff() && isValidId(rateId) && existing().clinicId == 'clearmd_main';
+      allow list: if isActiveStaff() && existing().clinicId == 'clearmd_main';
+      allow create: if isOwner() && isValidId(rateId) && isValidExchangeRate(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isOwner() && isValidId(rateId) && isValidExchangeRate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isCurrent']);
+      allow delete: if false;
+    }
+
+    // 11. Payment Methods
+    match /payment_methods/{methodId} {
+      allow get: if isActiveStaff() && isValidId(methodId) && existing().clinicId == 'clearmd_main';
+      allow list: if isActiveStaff() && existing().clinicId == 'clearmd_main';
+      allow create: if isOwner() && isValidId(methodId) && isValidPaymentMethod(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() && isValidId(methodId) && isValidPaymentMethod(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 12. Audit Logs (Strictly append-only)
+    match /audit_logs/{logId} {
+      allow get: if isOwner() && isValidId(logId) && existing().clinicId == 'clearmd_main';
+      allow list: if isOwner() && existing().clinicId == 'clearmd_main';
+      allow create: if isActiveStaff() && isValidId(logId) && isValidAuditLog(incoming()) &&
+        incoming().performedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 13. Clinic Settings
+    match /settings/{settingId} {
+      allow get: if isActiveStaff() && isValidId(settingId) && existing().clinicId == 'clearmd_main';
+      allow list: if isActiveStaff() && existing().clinicId == 'clearmd_main';
+      allow create: if isOwner() && isValidId(settingId) && isValidSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() && isValidId(settingId) && isValidSettings(incoming()) &&
+        incoming().clinicId == existing().clinicId &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
