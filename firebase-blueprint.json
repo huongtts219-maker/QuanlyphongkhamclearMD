@@ -7,9 +7,9 @@
       "properties": {
         "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "clinicId": { "type": "string", "maxLength": 64, "enum": ["clearmd_main"] },
-        "email": { "type": "string", "maxLength": 200, "description": "Email (có thể trống nếu đăng nhập bằng SĐT)" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "phone": { "type": "string", "maxLength": 32, "description": "Số điện thoại định dạng quốc tế E.164 (VD: +84...)" },
+        "phone": { "type": "string", "maxLength": 32 },
         "role": { "type": "string", "enum": ["owner", "receptionist", "pending"] },
         "isActive": { "type": "boolean" },
         "permissions": { "type": "object", "description": "Cờ phân quyền chi tiết cho nhân viên" },

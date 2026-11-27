@@ -137,6 +137,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const logout = useCallback(async () => {
+    const uid = auth.currentUser?.uid;
+    if (uid) {
+      try {
+        window.localStorage.removeItem(`clearmd_profile_${uid}`);
+      } catch {
+        // Ignore storage errors
+      }
+    }
     await signOut(auth);
     setProfile(null);
   }, []);
@@ -166,71 +174,83 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return;
       }
 
-      const userRef = doc(db, 'users', user.uid);
+      // Instantly hydrate cached profile for returning sessions so user never gets bumped to login on reload
+      const cacheKey = `clearmd_profile_${user.uid}`;
       try {
-        const snap = await getDoc(userRef);
-        const emailLower = (user.email ?? '').toLowerCase();
-        const phoneStr = user.phoneNumber ?? '';
-        const isUserVerified = Boolean(user.emailVerified || phoneStr.length >= 8);
-        const isBootstrapOwner =
-          user.emailVerified && emailLower === OWNER_BOOTSTRAP_EMAIL.toLowerCase();
-
-        if (!snap.exists()) {
-          if (isUserVerified) {
-            await setDoc(userRef, {
-              uid: user.uid,
-              clinicId: CLINIC_ID,
-              email: emailLower,
-              displayName: (
-                user.displayName ||
-                (emailLower ? emailLower.split('@')[0] : '') ||
-                phoneStr ||
-                'Người dùng'
-              ).slice(0, 120),
-              phone: phoneStr.slice(0, 32),
-              role: isBootstrapOwner ? 'owner' : 'pending',
-              isActive: isBootstrapOwner,
-              permissions: isBootstrapOwner ? DEFAULT_OWNER_PERMISSIONS : EMPTY_PERMISSIONS,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          } else {
-            setProfile({
-              id: user.uid,
-              uid: user.uid,
-              clinicId: CLINIC_ID,
-              email: emailLower,
-              phone: phoneStr,
-              displayName: user.displayName || emailLower || phoneStr,
-              role: 'pending',
-              isActive: false,
-              permissions: EMPTY_PERMISSIONS,
-            });
+        const cachedRaw = window.localStorage.getItem(cacheKey);
+        if (cachedRaw) {
+          const cachedProfile = JSON.parse(cachedRaw) as UserProfile;
+          if (cachedProfile?.uid === user.uid && cachedProfile?.isActive) {
+            setProfile(cachedProfile);
             setAuthReady(true);
-            return;
           }
         }
-
-        unsubProfile = onSnapshot(
-          userRef,
-          (docSnap) => {
-            if (docSnap.exists()) {
-              const data = docSnap.data() as Omit<UserProfile, 'id'>;
-              setProfile({ id: docSnap.id, ...data });
-              if (data.role === 'owner' && data.isActive && isUserVerified) {
-                void ensureClinicMasterData(user.uid, data.displayName || 'Chủ phòng khám');
-              }
-            }
-            setAuthReady(true);
-          },
-          (err) => {
-            handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
-          }
-        );
-      } catch (error) {
-        console.error('Lỗi tải hồ sơ người dùng:', error);
-        setAuthReady(true);
+      } catch {
+        // Ignore corrupted cache
       }
+
+      const userRef = doc(db, 'users', user.uid);
+      const emailLower = (user.email ?? '').toLowerCase();
+      const isBootstrapOwner =
+        user.emailVerified && emailLower === OWNER_BOOTSTRAP_EMAIL.toLowerCase();
+
+      if (!user.emailVerified) {
+        setProfile({
+          id: user.uid,
+          uid: user.uid,
+          clinicId: CLINIC_ID,
+          email: emailLower,
+          displayName: user.displayName || emailLower,
+          role: 'pending',
+          isActive: false,
+          permissions: EMPTY_PERMISSIONS,
+        });
+        setAuthReady(true);
+        return;
+      }
+
+      try {
+        const snap = await getDoc(userRef);
+        if (!snap.exists()) {
+          await setDoc(userRef, {
+            uid: user.uid,
+            clinicId: CLINIC_ID,
+            email: emailLower,
+            displayName: (user.displayName || emailLower.split('@')[0] || 'Người dùng').slice(0, 120),
+            role: isBootstrapOwner ? 'owner' : 'pending',
+            isActive: isBootstrapOwner,
+            permissions: isBootstrapOwner ? DEFAULT_OWNER_PERMISSIONS : EMPTY_PERMISSIONS,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (error) {
+        console.error('Lỗi kiểm tra khởi tạo hồ sơ người dùng:', error);
+      }
+
+      // Always attach authoritative live snapshot (auto-recovers after transient offline periods)
+      unsubProfile = onSnapshot(
+        userRef,
+        (docSnap) => {
+          if (docSnap.exists()) {
+            const data = docSnap.data() as Omit<UserProfile, 'id'>;
+            const liveProfile: UserProfile = { id: docSnap.id, ...data };
+            setProfile(liveProfile);
+            try {
+              window.localStorage.setItem(cacheKey, JSON.stringify(liveProfile));
+            } catch {
+              // Ignore storage quota errors
+            }
+            if (data.role === 'owner' && data.isActive && user.emailVerified) {
+              void ensureClinicMasterData(user.uid, data.displayName || 'Chủ phòng khám');
+            }
+          }
+          setAuthReady(true);
+        },
+        (err) => {
+          handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+        }
+      );
     });
 
     return () => {
@@ -239,19 +259,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, []);
 
-  const isIdentityVerified = Boolean(
-    firebaseUser?.emailVerified || (firebaseUser?.phoneNumber && firebaseUser.phoneNumber.length >= 8)
-  );
-
   const isOwner = useMemo(() => {
-    if (!isIdentityVerified || !profile) return false;
+    if (!firebaseUser?.emailVerified || !profile) return false;
     return profile.role === 'owner' && profile.isActive;
-  }, [isIdentityVerified, profile]);
+  }, [firebaseUser, profile]);
 
   const isActiveStaff = useMemo(() => {
-    if (!isIdentityVerified || !profile) return false;
+    if (!firebaseUser?.emailVerified || !profile) return false;
     return profile.isActive && (profile.role === 'owner' || profile.role === 'receptionist');
-  }, [isIdentityVerified, profile]);
+  }, [firebaseUser, profile]);
 
   const hasPermission = useCallback(
     (key: keyof StaffPermissions): boolean => {

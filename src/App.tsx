@@ -34,7 +34,7 @@ const AppShell: React.FC = () => {
   }
 
   const isAuthorized =
-    Boolean(firebaseUser?.emailVerified || (firebaseUser?.phoneNumber && firebaseUser.phoneNumber.length >= 8)) &&
+    Boolean(firebaseUser?.emailVerified) &&
     Boolean(profile?.isActive) &&
     (profile?.role === 'owner' || profile?.role === 'receptionist');
 

@@ -237,7 +237,7 @@ export const AccountsPage: React.FC = () => {
       {subTab === 'users' && (
         <div className="space-y-3">
           <div className="p-3.5 bg-teal-50/70 border border-teal-200/80 rounded-xl text-xs text-teal-950 leading-relaxed">
-            <strong>Cấp quyền cho nhân viên đăng nhập bằng SĐT (OTP) hoặc Google:</strong> Nhân viên chỉ cần đăng nhập bằng Số điện thoại (OTP) ở màn hình ngoài; tài khoản sẽ tự động xuất hiện bên dưới với trạng thái <strong>Chờ duyệt</strong> để Chủ phòng khám nhấn <strong>Phân quyền</strong> và mở khóa sử dụng.
+            <strong>Cấp quyền cho nhân viên:</strong> Bạn có thể nhấn <strong>Tạo tài khoản nhân viên</strong> bằng Email & mật khẩu, hoặc để nhân viên đăng nhập bằng Google lần đầu — tài khoản sẽ xuất hiện bên dưới với trạng thái <strong>Chờ duyệt</strong> để Chủ phòng khám nhấn <strong>Phân quyền</strong>.
           </div>
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="overflow-x-auto">

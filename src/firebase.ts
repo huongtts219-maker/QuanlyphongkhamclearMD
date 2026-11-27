@@ -1,5 +1,11 @@
 import { initializeApp, getApps, deleteApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  setPersistence,
+} from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -9,6 +15,24 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
+
+/**
+ * Ensures Firebase Auth persists the user's login session permanently in local browser storage
+ * (IndexedDB first, falling back to localStorage) so users only need to sign in once until explicit logout.
+ */
+export async function ensurePersistentAuthSession(): Promise<void> {
+  try {
+    await setPersistence(auth, indexedDBLocalPersistence);
+  } catch {
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+    } catch {
+      // Fallback to default SDK persistence if browser blocks local storage
+    }
+  }
+}
+
+void ensurePersistentAuthSession();
 
 export enum OperationType {
   CREATE = 'create',

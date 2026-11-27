@@ -120,7 +120,7 @@ export const Layout: React.FC<{
       if (code === 'auth/requires-recent-login') {
         notify('warning', 'Cần đăng nhập lại', 'Vì lý do bảo mật, vui lòng đăng xuất rồi đăng nhập lại trước khi đổi mật khẩu.');
       } else {
-        notify('error', 'Không thể đổi mật khẩu', 'Tài khoản đăng nhập bằng Google hoặc Số điện thoại (OTP) không sử dụng mật khẩu riêng.');
+        notify('error', 'Không thể đổi mật khẩu', 'Tài khoản Google đổi mật khẩu trực tiếp trên Google Account.');
       }
     } finally {
       setChangingPass(false);

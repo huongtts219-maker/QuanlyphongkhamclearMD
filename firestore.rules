@@ -15,19 +15,8 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isEmailVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
-    function isPhoneVerified() {
-      return isSignedIn() &&
-        'phone_number' in request.auth.token &&
-        request.auth.token.phone_number is string &&
-        request.auth.token.phone_number.size() >= 8;
-    }
-
     function isVerified() {
-      return isEmailVerified() || isPhoneVerified();
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
     function isValidId(id) {
@@ -43,7 +32,7 @@ service cloud.firestore {
     }
 
     function isBootstrappedOwner() {
-      return isEmailVerified() && request.auth.token.email == 'huongtts.219@gmail.com';
+      return isVerified() && request.auth.token.email == 'huongtts.219@gmail.com';
     }
 
     function userDocExists() {
@@ -117,10 +106,9 @@ service cloud.firestore {
         ]) &&
         isValidId(data.uid) &&
         isClinicId(data.clinicId) &&
-        isOptString(data.email, 200) &&
+        isNonEmptyString(data.email, 200) &&
         isNonEmptyString(data.displayName, 120) &&
         (!('phone' in data) || isOptString(data.phone, 32)) &&
-        (data.email.size() >= 1 || ('phone' in data && data.phone.size() >= 8)) &&
         data.role in ['owner', 'receptionist', 'pending'] &&
         data.isActive is bool &&
         isValidPermissionsMap(data.permissions) &&
@@ -450,7 +438,7 @@ service cloud.firestore {
 
     // 2. Staff Invites (Owner manages; invited verified user can read their own invite doc)
     match /staff_invites/{inviteId} {
-      allow get: if isVerified() && isValidId(inviteId) && (isOwner() || (isEmailVerified() && existing().email == request.auth.token.email));
+      allow get: if isVerified() && isValidId(inviteId) && (isOwner() || existing().email == request.auth.token.email);
       allow list: if isOwner() && existing().clinicId == 'clearmd_main';
       allow create: if isOwner() && isValidId(inviteId) && isValidStaffInvite(incoming()) &&
         incoming().createdBy == request.auth.uid &&

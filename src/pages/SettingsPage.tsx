@@ -849,16 +849,6 @@ export const SettingsPage: React.FC = () => {
                 <li>Quay lại phần mềm → vào mục <strong>Quản lý tài khoản</strong> → nhấn <strong>Tạo tài khoản nhân viên</strong>, nhập email, mật khẩu riêng và tích chọn từng quyền được phép cấp cho lễ tân.</li>
               </ol>
             </div>
-
-            <div>
-              <h4 className="font-semibold text-teal-900">6. Hướng dẫn bật đăng nhập bằng Số điện thoại (SMS OTP) trên Firebase</h4>
-              <ol className="list-decimal list-inside mt-1 space-y-1 text-xs text-slate-600">
-                <li>Mở Firebase Console của dự án: <span className="font-mono-num font-semibold text-slate-900">https://console.firebase.google.com/project/{FIREBASE_PROJECT_ID}/authentication/providers</span></li>
-                <li>Nhấn <strong>Add new provider</strong> → chọn <strong>Phone</strong> → gạt nút <strong>Enable</strong> và nhấn <strong>Save</strong>.</li>
-                <li><em>Kiểm thử miễn phí không cần gửi SMS thật:</em> Ngay trong màn hình cài đặt <strong>Phone</strong>, mở mục <strong>Phone numbers for testing</strong>, thêm số điện thoại mẫu (VD: <span className="font-mono-num">+84901234567</span>) và mã OTP 6 số cố định (VD: <span className="font-mono-num">123456</span>) rồi nhấn <strong>Save</strong>. (Để gửi SMS thật tới mọi số điện thoại, Firebase yêu cầu liên kết gói thanh toán Blaze.)</li>
-                <li>Sau khi nhân viên đăng nhập bằng SĐT lần đầu, tài khoản sẽ xuất hiện ở mục <strong>Quản lý tài khoản</strong> với trạng thái <strong>Chờ duyệt</strong> → Chủ phòng khám nhấn <strong>Phân quyền</strong> để cấp quyền sử dụng.</li>
-              </ol>
-            </div>
           </div>
         </div>
       )}
