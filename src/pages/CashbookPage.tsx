@@ -2,12 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import { CashbookEntryType, ExpenseRecord } from '../types';
-import { createExpenseEntry, updateExpenseEntry } from '../services/clinicDb';
+import { createExpenseEntry, STANDARD_PAYMENT_METHODS, updateExpenseEntry } from '../services/clinicDb';
 import {
   calculateFinancialSummary,
-  convertToVnd,
   DatePreset,
-  formatCurrencyAmount,
   formatDateVn,
   formatVnd,
   generateNextCode,
@@ -22,9 +20,7 @@ interface ExpenseFormState {
   entryDate: string;
   title: string;
   category: string;
-  amountOriginal: string;
-  currencyCode: string;
-  exchangeRateToVnd: string;
+  amountVnd: string;
   paymentMethodId: string;
   performedByName: string;
   notes: string;
@@ -39,8 +35,6 @@ export const CashbookPage: React.FC = () => {
     invoices,
     payments,
     expenses,
-    currencies,
-    currentRatesMap,
     paymentMethods,
     settings,
     notify,
@@ -60,9 +54,7 @@ export const CashbookPage: React.FC = () => {
     entryDate: getVietnamDateIso(),
     title: '',
     category: 'Chi phí vận hành',
-    amountOriginal: '',
-    currencyCode: 'VND',
-    exchangeRateToVnd: '1',
+    amountVnd: '',
     paymentMethodId: 'pm_cash',
     performedByName: profile?.displayName ?? '',
     notes: '',
@@ -71,8 +63,10 @@ export const CashbookPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
 
   const canManage = isOwner || hasPermission('canManageExpenses');
-  const activeCurrencies = useMemo(() => currencies.filter((c) => c.isActive), [currencies]);
-  const activeMethods = useMemo(() => paymentMethods.filter((m) => m.isActive), [paymentMethods]);
+  const activeMethods = useMemo(() => {
+    const active = paymentMethods.filter((m) => m.isActive);
+    return active.length > 0 ? active : [...STANDARD_PAYMENT_METHODS];
+  }, [paymentMethods]);
   const expenseCategories = settings?.expenseCategories ?? [
     'Tiền thuê mặt bằng',
     'Lương nhân viên',
@@ -135,9 +129,7 @@ export const CashbookPage: React.FC = () => {
       entryDate: getVietnamDateIso(),
       title: '',
       category: entryType === 'expense' ? expenseCategories[0] : otherIncomeCategories[0],
-      amountOriginal: '',
-      currencyCode: 'VND',
-      exchangeRateToVnd: '1',
+      amountVnd: '',
       paymentMethodId: activeMethods[0]?.id ?? 'pm_cash',
       performedByName: profile?.displayName ?? '',
       notes: '',
@@ -147,16 +139,15 @@ export const CashbookPage: React.FC = () => {
   };
 
   const openEditModal = (entry: ExpenseRecord) => {
+    const matchedMethod = activeMethods.find((m) => m.id === entry.paymentMethodId);
     setEditing(entry);
     setForm({
       entryType: entry.entryType,
       entryDate: entry.entryDate,
       title: entry.title,
       category: entry.category,
-      amountOriginal: String(entry.amountOriginal),
-      currencyCode: entry.currencyCode,
-      exchangeRateToVnd: String(entry.exchangeRateToVnd),
-      paymentMethodId: entry.paymentMethodId,
+      amountVnd: String(Math.round(entry.amountVnd)),
+      paymentMethodId: matchedMethod ? matchedMethod.id : activeMethods[0]?.id ?? 'pm_cash',
       performedByName: entry.performedByName,
       notes: entry.notes ?? '',
       editReason: '',
@@ -168,11 +159,10 @@ export const CashbookPage: React.FC = () => {
     e.preventDefault();
     if (!profile || !canManage) return;
 
-    const amt = Number(form.amountOriginal);
-    const rate = Number(form.exchangeRateToVnd);
+    const amt = Math.round(Number(form.amountVnd));
     const method = activeMethods.find((m) => m.id === form.paymentMethodId);
-    if (!form.title.trim() || !Number.isFinite(amt) || amt <= 0 || !Number.isFinite(rate) || rate <= 0 || !method) {
-      notify('error', 'Thông tin phiếu thu chi chưa hợp lệ', 'Vui lòng nhập nội dung, số tiền > 0, tỷ giá > 0 và phương thức.');
+    if (!form.title.trim() || !Number.isFinite(amt) || amt <= 0 || !method) {
+      notify('error', 'Thông tin phiếu thu chi chưa hợp lệ', 'Vui lòng nhập nội dung, số tiền > 0 và phương thức thanh toán.');
       return;
     }
     if (editing && !form.editReason.trim()) {
@@ -182,7 +172,6 @@ export const CashbookPage: React.FC = () => {
 
     setSaving(true);
     try {
-      const amountVnd = convertToVnd(amt, rate);
       if (editing) {
         await updateExpenseEntry(
           editing.id,
@@ -192,8 +181,8 @@ export const CashbookPage: React.FC = () => {
             title: form.title,
             category: form.category,
             amountOriginal: amt,
-            currencyCode: form.currencyCode,
-            exchangeRateToVnd: rate,
+            currencyCode: 'VND',
+            exchangeRateToVnd: 1,
             paymentMethodId: method.id,
             paymentMethodName: method.name,
             performedByName: form.performedByName || profile.displayName,
@@ -218,9 +207,9 @@ export const CashbookPage: React.FC = () => {
             title: form.title,
             category: form.category,
             amountOriginal: amt,
-            currencyCode: form.currencyCode,
-            exchangeRateToVnd: rate,
-            amountVnd,
+            currencyCode: 'VND',
+            exchangeRateToVnd: 1,
+            amountVnd: amt,
             paymentMethodId: method.id,
             paymentMethodName: method.name,
             performedByName: form.performedByName || profile.displayName,
@@ -232,7 +221,7 @@ export const CashbookPage: React.FC = () => {
         notify(
           'success',
           `Đã lưu ${form.entryType === 'expense' ? 'phiếu chi' : 'phiếu thu khác'} ${nextCode}`,
-          `${form.title} – ${formatVnd(amountVnd)}`
+          `${form.title} – ${formatVnd(amt)}`
         );
       }
       setModalOpen(false);
@@ -431,8 +420,7 @@ export const CashbookPage: React.FC = () => {
                   <th className="py-3 px-4">Nội dung</th>
                   <th className="py-3 px-4">Danh mục</th>
                   <th className="py-3 px-4">Phương thức</th>
-                  <th className="py-3 px-4 text-right">Nguyên tệ</th>
-                  <th className="py-3 px-4 text-right">Quy đổi VND</th>
+                  <th className="py-3 px-4 text-right">Số tiền (VND)</th>
                   <th className="py-3 px-4">Người thực hiện</th>
                   {canManage && <th className="py-3 px-4 text-right">Sửa</th>}
                 </tr>
@@ -457,9 +445,6 @@ export const CashbookPage: React.FC = () => {
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">{item.category}</td>
                     <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap">{item.paymentMethodName}</td>
-                    <td className="py-3 px-4 text-right font-mono-num text-xs text-slate-700 whitespace-nowrap">
-                      {formatCurrencyAmount(item.amountOriginal, item.currencyCode)}
-                    </td>
                     <td
                       className={`py-3 px-4 text-right font-mono-num font-semibold whitespace-nowrap ${
                         item.entryType === 'expense' ? 'text-red-700' : 'text-emerald-700'
@@ -547,57 +532,22 @@ export const CashbookPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Số tiền *</label>
-              <input
-                type="number"
-                step="any"
-                min="0"
-                required
-                value={form.amountOriginal}
-                onChange={(e) => setForm({ ...form, amountOriginal: e.target.value })}
-                className="w-full px-3 py-2.5 text-sm font-mono-num border border-slate-200 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Tiền tệ</label>
-              <select
-                value={form.currencyCode}
-                onChange={(e) => {
-                  const code = e.target.value;
-                  setForm({
-                    ...form,
-                    currencyCode: code,
-                    exchangeRateToVnd: String(currentRatesMap[code] ?? 1),
-                  });
-                }}
-                className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-lg bg-white"
-              >
-                {activeCurrencies.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Tỷ giá → VND</label>
-              <input
-                type="number"
-                step="any"
-                min="0"
-                disabled={form.currencyCode === 'VND'}
-                value={form.exchangeRateToVnd}
-                onChange={(e) => setForm({ ...form, exchangeRateToVnd: e.target.value })}
-                className="w-full px-3 py-2.5 text-sm font-mono-num border border-slate-200 rounded-lg disabled:bg-slate-50"
-              />
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Phương thức</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Số tiền (VND) *</label>
+              <input
+                type="number"
+                step="1000"
+                min="0"
+                required
+                value={form.amountVnd}
+                onChange={(e) => setForm({ ...form, amountVnd: e.target.value })}
+                placeholder="Nhập số tiền VND"
+                className="w-full px-3.5 py-2.5 text-sm font-mono-num border border-slate-200 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Phương thức thanh toán *</label>
               <select
                 value={form.paymentMethodId}
                 onChange={(e) => setForm({ ...form, paymentMethodId: e.target.value })}
@@ -610,16 +560,17 @@ export const CashbookPage: React.FC = () => {
                 ))}
               </select>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Người thực hiện *</label>
-              <input
-                type="text"
-                required
-                value={form.performedByName}
-                onChange={(e) => setForm({ ...form, performedByName: e.target.value })}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg"
-              />
-            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Người thực hiện *</label>
+            <input
+              type="text"
+              required
+              value={form.performedByName}
+              onChange={(e) => setForm({ ...form, performedByName: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg"
+            />
           </div>
 
           <div>
@@ -645,13 +596,6 @@ export const CashbookPage: React.FC = () => {
               />
             </div>
           )}
-
-          <div className="p-3 bg-[#F8FAFA] border border-slate-200 rounded-lg flex items-center justify-between text-xs">
-            <span className="text-slate-600">Giá trị quy đổi VND:</span>
-            <span className="font-mono-num text-sm font-bold text-slate-900">
-              {formatVnd(convertToVnd(Number(form.amountOriginal) || 0, Number(form.exchangeRateToVnd) || 0))}
-            </span>
-          </div>
 
           <div className="flex justify-end gap-2.5 pt-2">
             <button

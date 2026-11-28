@@ -4,7 +4,6 @@ import { useClinic } from '../context/ClinicContext';
 import { APPOINTMENT_STATUS_META, Customer, INVOICE_STATUS_META } from '../types';
 import { createCustomer, updateCustomer } from '../services/clinicDb';
 import {
-  formatCurrencyAmount,
   formatDateTimeVn,
   formatDateVn,
   formatVnd,
@@ -646,9 +645,7 @@ export const CustomersPage: React.FC = () => {
                         <th className="py-2.5 px-3">Hóa đơn</th>
                         <th className="py-2.5 px-3">Ngày</th>
                         <th className="py-2.5 px-3">Phương thức</th>
-                        <th className="py-2.5 px-3 text-right">Số tiền gốc</th>
-                        <th className="py-2.5 px-3 text-right">Tỷ giá</th>
-                        <th className="py-2.5 px-3 text-right">Quy đổi VND</th>
+                        <th className="py-2.5 px-3 text-right">Số tiền (VND)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -660,12 +657,6 @@ export const CustomersPage: React.FC = () => {
                           <td className="py-2 px-3">
                             {p.paymentMethodName}
                             {p.type === 'refund' && <span className="text-red-600 font-semibold"> (Hoàn tiền)</span>}
-                          </td>
-                          <td className="py-2 px-3 text-right font-mono-num">
-                            {formatCurrencyAmount(p.amountOriginal, p.currencyCode)}
-                          </td>
-                          <td className="py-2 px-3 text-right font-mono-num text-slate-500">
-                            {p.exchangeRateToVnd.toLocaleString('vi-VN')}
                           </td>
                           <td
                             className={`py-2 px-3 text-right font-mono-num font-semibold ${

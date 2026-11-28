@@ -276,10 +276,7 @@ export const SettingsPage: React.FC = () => {
       'Khách hàng': p.customerName,
       'Loại': p.type,
       'Phương thức': p.paymentMethodName,
-      'Số tiền gốc': p.amountOriginal,
-      'Tiền tệ': p.currencyCode,
-      'Tỷ giá': p.exchangeRateToVnd,
-      'Quy đổi VND': p.amountVnd,
+      'Số tiền (VND)': p.amountVnd,
       'Người thu': p.createdByName,
     }));
     const expRows = expenses.map((e) => ({
@@ -288,10 +285,8 @@ export const SettingsPage: React.FC = () => {
       'Loại': e.entryType === 'expense' ? 'Chi' : 'Thu khác',
       'Nội dung': e.title,
       'Danh mục': e.category,
-      'Số tiền gốc': e.amountOriginal,
-      'Tiền tệ': e.currencyCode,
-      'Tỷ giá': e.exchangeRateToVnd,
-      'Quy đổi VND': e.amountVnd,
+      'Phương thức': e.paymentMethodName,
+      'Số tiền (VND)': e.amountVnd,
       'Người thực hiện': e.performedByName,
     }));
 

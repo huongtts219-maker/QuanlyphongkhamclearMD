@@ -2,10 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { CreditCard, Eye, Plus, Trash2 } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import { INVOICE_STATUS_META, Invoice } from '../types';
-import { NewPaymentLineInput, recordInvoicePayments } from '../services/clinicDb';
+import { NewPaymentLineInput, recordInvoicePayments, STANDARD_PAYMENT_METHODS } from '../services/clinicDb';
 import {
-  convertToVnd,
-  formatCurrencyAmount,
   formatDateVn,
   formatVnd,
   generateNextCode,
@@ -15,9 +13,7 @@ import { EmptyState, Modal, SearchInput, StatusLabel } from '../components/ui/Co
 
 interface DraftLine {
   id: string;
-  amountOriginal: string;
-  currencyCode: string;
-  exchangeRateToVnd: string;
+  amountVnd: string;
   paymentMethodId: string;
   paymentDate: string;
   notes: string;
@@ -29,8 +25,6 @@ export const DebtsPage: React.FC = () => {
     hasPermission,
     invoices,
     payments,
-    currencies,
-    currentRatesMap,
     paymentMethods,
     notify,
   } = useClinic();
@@ -43,8 +37,10 @@ export const DebtsPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
 
   const canRecordPay = hasPermission('canRecordPayment');
-  const activeCurrencies = useMemo(() => currencies.filter((c) => c.isActive), [currencies]);
-  const activeMethods = useMemo(() => paymentMethods.filter((m) => m.isActive), [paymentMethods]);
+  const activeMethods = useMemo(() => {
+    const active = paymentMethods.filter((m) => m.isActive);
+    return active.length > 0 ? active : [...STANDARD_PAYMENT_METHODS];
+  }, [paymentMethods]);
 
   const debtInvoices = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -77,9 +73,7 @@ export const DebtsPage: React.FC = () => {
     setPayLines([
       {
         id: `dl_${Date.now()}`,
-        amountOriginal: String(Math.round(inv.debtVnd)),
-        currencyCode: 'VND',
-        exchangeRateToVnd: '1',
+        amountVnd: String(Math.round(inv.debtVnd)),
         paymentMethodId: activeMethods[0]?.id ?? 'pm_cash',
         paymentDate: getVietnamDateIso(),
         notes: 'Thu công nợ còn lại',
@@ -90,7 +84,7 @@ export const DebtsPage: React.FC = () => {
   const payTotalVnd = useMemo(
     () =>
       payLines.reduce(
-        (s, l) => s + convertToVnd(Number(l.amountOriginal) || 0, Number(l.exchangeRateToVnd) || 0),
+        (s, l) => s + Math.max(0, Math.round(Number(l.amountVnd) || 0)),
         0
       ),
     [payLines]
@@ -110,17 +104,16 @@ export const DebtsPage: React.FC = () => {
 
     const lines: NewPaymentLineInput[] = [];
     for (const l of payLines) {
-      const amt = Number(l.amountOriginal);
-      const rate = Number(l.exchangeRateToVnd);
+      const amt = Math.round(Number(l.amountVnd));
       const method = activeMethods.find((m) => m.id === l.paymentMethodId);
-      if (!Number.isFinite(amt) || amt <= 0 || !Number.isFinite(rate) || rate <= 0 || !method) {
+      if (!Number.isFinite(amt) || amt <= 0 || !method) {
         notify('error', 'Thông tin dòng thanh toán chưa hợp lệ');
         return;
       }
       lines.push({
         amountOriginal: amt,
-        currencyCode: l.currencyCode,
-        exchangeRateToVnd: rate,
+        currencyCode: 'VND',
+        exchangeRateToVnd: 1,
         paymentMethodId: method.id,
         paymentMethodName: method.name,
         paymentDate: l.paymentDate || getVietnamDateIso(),
@@ -318,9 +311,7 @@ export const DebtsPage: React.FC = () => {
                       <th className="py-2 px-3">Mã TT</th>
                       <th className="py-2 px-3">Ngày</th>
                       <th className="py-2 px-3">Phương thức</th>
-                      <th className="py-2 px-3 text-right">Nguyên tệ</th>
-                      <th className="py-2 px-3 text-right">Tỷ giá</th>
-                      <th className="py-2 px-3 text-right">Quy đổi VND</th>
+                      <th className="py-2 px-3 text-right">Số tiền (VND)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -329,10 +320,6 @@ export const DebtsPage: React.FC = () => {
                         <td className="py-2 px-3 font-mono-num">{p.code}</td>
                         <td className="py-2 px-3 font-mono-num">{formatDateVn(p.paymentDate)}</td>
                         <td className="py-2 px-3">{p.paymentMethodName}</td>
-                        <td className="py-2 px-3 text-right font-mono-num">
-                          {formatCurrencyAmount(p.amountOriginal, p.currencyCode)}
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono-num">{p.exchangeRateToVnd.toLocaleString('vi-VN')}</td>
                         <td className="py-2 px-3 text-right font-mono-num font-semibold text-emerald-700">
                           {formatVnd(p.amountVnd)}
                         </td>
@@ -357,96 +344,55 @@ export const DebtsPage: React.FC = () => {
         {payingInvoice && (
           <form onSubmit={handlePaySubmit} className="space-y-4">
             <div className="space-y-2.5">
-              {payLines.map((line, idx) => {
-                const vnd = convertToVnd(Number(line.amountOriginal) || 0, Number(line.exchangeRateToVnd) || 0);
-                return (
-                  <div key={line.id} className="grid grid-cols-12 gap-2.5 items-end bg-[#F8FAFA] border border-slate-200 p-3 rounded-lg">
-                    <div className="col-span-6 sm:col-span-3">
-                      <label className="block text-[11px] text-slate-500 mb-1">Số tiền trả</label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        required
-                        value={line.amountOriginal}
-                        onChange={(e) =>
-                          setPayLines((prev) =>
-                            prev.map((r, i) => (i === idx ? { ...r, amountOriginal: e.target.value } : r))
-                          )
-                        }
-                        className="w-full px-2.5 py-2 text-xs font-mono-num bg-white border border-slate-200 rounded-md"
-                      />
-                    </div>
-                    <div className="col-span-6 sm:col-span-2">
-                      <label className="block text-[11px] text-slate-500 mb-1">Tiền tệ</label>
-                      <select
-                        value={line.currencyCode}
-                        onChange={(e) => {
-                          const code = e.target.value;
-                          setPayLines((prev) =>
-                            prev.map((r, i) =>
-                              i === idx ? { ...r, currencyCode: code, exchangeRateToVnd: String(currentRatesMap[code] ?? 1) } : r
-                            )
-                          );
-                        }}
-                        className="w-full px-2 py-2 text-xs bg-white border border-slate-200 rounded-md"
-                      >
-                        {activeCurrencies.map((c) => (
-                          <option key={c.code} value={c.code}>
-                            {c.code}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="col-span-6 sm:col-span-2">
-                      <label className="block text-[11px] text-slate-500 mb-1">Tỷ giá</label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        disabled={line.currencyCode === 'VND'}
-                        value={line.exchangeRateToVnd}
-                        onChange={(e) =>
-                          setPayLines((prev) =>
-                            prev.map((r, i) => (i === idx ? { ...r, exchangeRateToVnd: e.target.value } : r))
-                          )
-                        }
-                        className="w-full px-2.5 py-2 text-xs font-mono-num bg-white disabled:bg-slate-100 border border-slate-200 rounded-md"
-                      />
-                    </div>
-                    <div className="col-span-6 sm:col-span-3">
-                      <label className="block text-[11px] text-slate-500 mb-1">Phương thức</label>
-                      <select
-                        value={line.paymentMethodId}
-                        onChange={(e) =>
-                          setPayLines((prev) =>
-                            prev.map((r, i) => (i === idx ? { ...r, paymentMethodId: e.target.value } : r))
-                          )
-                        }
-                        className="w-full px-2 py-2 text-xs bg-white border border-slate-200 rounded-md"
-                      >
-                        {activeMethods.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="col-span-12 sm:col-span-2 flex items-center justify-between sm:justify-end gap-1 pb-1.5">
-                      <span className="font-mono-num text-xs font-bold text-teal-900">{formatVnd(vnd)}</span>
-                      {payLines.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => setPayLines((prev) => prev.filter((_, i) => i !== idx))}
-                          className="p-1 text-red-500 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
+              {payLines.map((line, idx) => (
+                <div key={line.id} className="grid grid-cols-12 gap-2.5 items-end bg-[#F8FAFA] border border-slate-200 p-3 rounded-lg">
+                  <div className="col-span-12 sm:col-span-5">
+                    <label className="block text-[11px] text-slate-500 mb-1">Số tiền trả (VND)</label>
+                    <input
+                      type="number"
+                      step="1000"
+                      min="0"
+                      required
+                      value={line.amountVnd}
+                      onChange={(e) =>
+                        setPayLines((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, amountVnd: e.target.value } : r))
+                        )
+                      }
+                      className="w-full px-2.5 py-2 text-xs font-mono-num bg-white border border-slate-200 rounded-md"
+                    />
                   </div>
-                );
-              })}
+                  <div className="col-span-10 sm:col-span-6">
+                    <label className="block text-[11px] text-slate-500 mb-1">Phương thức thanh toán</label>
+                    <select
+                      value={line.paymentMethodId}
+                      onChange={(e) =>
+                        setPayLines((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, paymentMethodId: e.target.value } : r))
+                        )
+                      }
+                      className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-md"
+                    >
+                      {activeMethods.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="col-span-2 sm:col-span-1 flex items-center justify-end pb-1">
+                    {payLines.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setPayLines((prev) => prev.filter((_, i) => i !== idx))}
+                        className="p-1 text-red-500 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
 
             <button
@@ -456,10 +402,8 @@ export const DebtsPage: React.FC = () => {
                   ...prev,
                   {
                     id: `dl_${Date.now()}`,
-                    amountOriginal: String(Math.max(0, payingInvoice.debtVnd - payTotalVnd)),
-                    currencyCode: 'VND',
-                    exchangeRateToVnd: '1',
-                    paymentMethodId: activeMethods[0]?.id ?? 'pm_cash',
+                    amountVnd: String(Math.max(0, Math.round(payingInvoice.debtVnd - payTotalVnd))),
+                    paymentMethodId: activeMethods[1]?.id ?? activeMethods[0]?.id ?? 'pm_bank',
                     paymentDate: getVietnamDateIso(),
                     notes: '',
                   },

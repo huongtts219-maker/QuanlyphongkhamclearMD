@@ -46,6 +46,14 @@ export const STANDARD_CLINIC_SERVICES = [
   { id: 'svc_other', code: 'DV-010', name: 'Dịch vụ khác', description: 'Các thủ thuật hoặc dịch vụ da liễu phát sinh theo chỉ định bác sĩ' },
 ] as const;
 
+export const STANDARD_PAYMENT_METHODS = [
+  { id: 'pm_cash', code: 'cash', name: 'Tiền mặt', sortOrder: 1 },
+  { id: 'pm_bank', code: 'bank_transfer', name: 'Chuyển khoản', sortOrder: 2 },
+  { id: 'pm_credit', code: 'credit_card', name: 'Quẹt thẻ Tín dụng', sortOrder: 3 },
+] as const;
+
+const LEGACY_DISABLED_PAYMENT_METHOD_IDS = new Set(['pm_debit', 'pm_ewallet', 'pm_other']);
+
 function makeDocId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${prefix}_${Date.now()}_${rand}`;
@@ -140,12 +148,75 @@ export async function ensureStandardServices(actorUid: string): Promise<void> {
   }
 }
 
+/**
+ * Ensures payment methods match the clinic's 3 standard methods:
+ * Tiền mặt, Chuyển khoản, Quẹt thẻ Tín dụng (idempotent and firestore.rules-compliant).
+ */
+export async function ensureStandardPaymentMethods(): Promise<void> {
+  try {
+    const snap = await getDocs(query(collection(db, 'payment_methods'), where('clinicId', '==', CLINIC_ID)));
+    const existingById = new Map<string, Partial<PaymentMethodItem>>();
+    snap.docs.forEach((d) => {
+      existingById.set(d.id, d.data() as Partial<PaymentMethodItem>);
+    });
+
+    const batch = writeBatch(db);
+    let writes = 0;
+
+    for (const pm of STANDARD_PAYMENT_METHODS) {
+      const existing = existingById.get(pm.id);
+      if (existing) {
+        if (
+          existing.name !== pm.name ||
+          existing.isActive !== true ||
+          existing.sortOrder !== pm.sortOrder
+        ) {
+          batch.update(doc(db, 'payment_methods', pm.id), {
+            name: pm.name,
+            isActive: true,
+            sortOrder: pm.sortOrder,
+            updatedAt: serverTimestamp(),
+          });
+          writes += 1;
+        }
+      } else {
+        batch.set(doc(db, 'payment_methods', pm.id), {
+          clinicId: CLINIC_ID,
+          code: pm.code,
+          name: pm.name,
+          isActive: true,
+          sortOrder: pm.sortOrder,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        writes += 1;
+      }
+    }
+
+    for (const [id, existing] of existingById.entries()) {
+      if (LEGACY_DISABLED_PAYMENT_METHOD_IDS.has(id) && existing.isActive !== false) {
+        batch.update(doc(db, 'payment_methods', id), {
+          isActive: false,
+          updatedAt: serverTimestamp(),
+        });
+        writes += 1;
+      }
+    }
+
+    if (writes > 0) {
+      await batch.commit();
+    }
+  } catch (error) {
+    console.error('Không thể đồng bộ phương thức thanh toán chuẩn:', error);
+  }
+}
+
 export async function ensureClinicMasterData(actorUid: string, actorName: string): Promise<void> {
   const settingsRef = doc(db, 'settings', 'clinic');
   try {
     const snap = await getDoc(settingsRef);
     if (snap.exists()) {
-      await ensureStandardServices(actorUid);
+      await Promise.all([ensureStandardServices(actorUid), ensureStandardPaymentMethods()]);
       return;
     }
 
@@ -216,15 +287,7 @@ export async function ensureClinicMasterData(actorUid: string, actorName: string
       });
     }
 
-    const defaultMethods = [
-      { id: 'pm_cash', code: 'cash', name: 'Tiền mặt', sortOrder: 1 },
-      { id: 'pm_bank', code: 'bank_transfer', name: 'Chuyển khoản ngân hàng', sortOrder: 2 },
-      { id: 'pm_credit', code: 'credit_card', name: 'Thẻ tín dụng', sortOrder: 3 },
-      { id: 'pm_debit', code: 'debit_card', name: 'Thẻ ghi nợ', sortOrder: 4 },
-      { id: 'pm_ewallet', code: 'e_wallet', name: 'Ví điện tử', sortOrder: 5 },
-      { id: 'pm_other', code: 'other', name: 'Phương thức khác', sortOrder: 6 },
-    ];
-    for (const pm of defaultMethods) {
+    for (const pm of STANDARD_PAYMENT_METHODS) {
       batch.set(doc(db, 'payment_methods', pm.id), {
         clinicId: CLINIC_ID,
         code: pm.code,
