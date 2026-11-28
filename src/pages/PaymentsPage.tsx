@@ -137,9 +137,9 @@ export const PaymentsPage: React.FC = () => {
             {
               serviceId: firstSvc.id,
               serviceName: firstSvc.name,
-              unitPriceVnd: firstSvc.defaultPriceVnd,
+              unitPriceVnd: 0,
               quantity: 1,
-              lineTotalVnd: firstSvc.defaultPriceVnd,
+              lineTotalVnd: 0,
             },
           ]
         : []
@@ -1143,7 +1143,7 @@ export const PaymentsPage: React.FC = () => {
                   if (!s) return;
                   setNewInvItems((prev) => [
                     ...prev,
-                    { serviceId: s.id, serviceName: s.name, unitPriceVnd: s.defaultPriceVnd, quantity: 1, lineTotalVnd: s.defaultPriceVnd },
+                    { serviceId: s.id, serviceName: s.name, unitPriceVnd: 0, quantity: 1, lineTotalVnd: 0 },
                   ]);
                 }}
                 className="text-xs font-medium text-teal-700 hover:underline cursor-pointer"
@@ -1161,7 +1161,7 @@ export const PaymentsPage: React.FC = () => {
                     setNewInvItems((prev) =>
                       prev.map((row, i) =>
                         i === idx
-                          ? { ...row, serviceId: s.id, serviceName: s.name, unitPriceVnd: s.defaultPriceVnd, lineTotalVnd: s.defaultPriceVnd * row.quantity }
+                          ? { ...row, serviceId: s.id, serviceName: s.name }
                           : row
                       )
                     );
@@ -1178,13 +1178,14 @@ export const PaymentsPage: React.FC = () => {
                   type="number"
                   min={0}
                   step={50000}
-                  value={item.unitPriceVnd}
+                  value={item.unitPriceVnd === 0 ? '' : item.unitPriceVnd}
                   onChange={(e) => {
                     const p = Math.max(0, Math.round(Number(e.target.value) || 0));
                     setNewInvItems((prev) =>
                       prev.map((row, i) => (i === idx ? { ...row, unitPriceVnd: p, lineTotalVnd: p * row.quantity } : row))
                     );
                   }}
+                  placeholder="Tự nhập giá VND"
                   className="col-span-3 px-2 py-2 text-xs font-mono-num bg-white border border-slate-200 rounded-md"
                 />
                 <input

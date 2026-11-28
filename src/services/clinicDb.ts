@@ -31,7 +31,20 @@ import {
   StaffPermissions,
   UserProfile,
 } from '../types';
-import { computeInvoiceTotals, convertToVnd, getVietnamDateIso } from '../utils/finance';
+import { computeInvoiceTotals, convertToVnd, generateNextCode, getVietnamDateIso } from '../utils/finance';
+
+export const STANDARD_CLINIC_SERVICES = [
+  { id: 'svc_derma_exam', code: 'DV-001', name: 'Khám da liễu', description: 'Khám, soi da và tư vấn điều trị chuyên khoa da liễu' },
+  { id: 'svc_acne', code: 'DV-002', name: 'Điều trị mụn', description: 'Phác đồ điều trị mụn chuẩn y khoa và chăm sóc phục hồi' },
+  { id: 'svc_hair_loss', code: 'DV-003', name: 'Khám rụng tóc', description: 'Khám da đầu, chẩn đoán nguyên nhân và phác đồ điều trị rụng tóc' },
+  { id: 'svc_laser', code: 'DV-004', name: 'Bắn Laser', description: 'Điều trị sắc tố, trẻ hóa và cải thiện bề mặt da bằng Laser y khoa' },
+  { id: 'svc_mole_removal', code: 'DV-005', name: 'Đốt nốt ruồi', description: 'Loại bỏ nốt ruồi, mụn thịt bằng công nghệ thẩm mỹ y khoa an toàn' },
+  { id: 'svc_filler', code: 'DV-006', name: 'Tiêm filler', description: 'Tạo hình thẩm mỹ và làm đầy rãnh nhăn bằng filler chính hãng' },
+  { id: 'svc_skincare', code: 'DV-007', name: 'Chăm sóc da', description: 'Chăm sóc, phục hồi và cấp ẩm chuyên sâu cho da nhạy cảm' },
+  { id: 'svc_melasma', code: 'DV-008', name: 'Điều trị nám', description: 'Phác đồ đặc trị nám, tàn nhang và tăng sắc tố da' },
+  { id: 'svc_peel', code: 'DV-009', name: 'Peel da', description: 'Thay da sinh học y khoa làm đều màu và thu nhỏ lỗ chân lông' },
+  { id: 'svc_other', code: 'DV-010', name: 'Dịch vụ khác', description: 'Các thủ thuật hoặc dịch vụ da liễu phát sinh theo chỉ định bác sĩ' },
+] as const;
 
 function makeDocId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
@@ -72,11 +85,69 @@ export async function logAudit(params: {
  * (currencies, initial exchange rates, payment methods, default services, settings).
  * Does NOT seed fake customer or transaction data automatically.
  */
+/**
+ * Ensures all standard dermatology service types exist in Firestore (idempotent for existing databases).
+ */
+export async function ensureStandardServices(actorUid: string): Promise<void> {
+  try {
+    const snap = await getDocs(query(collection(db, 'services'), where('clinicId', '==', CLINIC_ID)));
+    const existingNames = new Set<string>();
+    const existingCodes: string[] = [];
+    const existingIds = new Set<string>();
+
+    snap.docs.forEach((d) => {
+      const data = d.data() as Partial<ServiceItem>;
+      existingIds.add(d.id);
+      if (data.name) existingNames.add(data.name.trim().toLowerCase());
+      if (data.code) existingCodes.push(data.code);
+    });
+
+    const batch = writeBatch(db);
+    let writes = 0;
+
+    for (const svc of STANDARD_CLINIC_SERVICES) {
+      const nameLower = svc.name.trim().toLowerCase();
+      if (existingNames.has(nameLower)) continue;
+
+      const docId = existingIds.has(svc.id) ? makeDocId('svc') : svc.id;
+      const code = existingCodes.includes(svc.code)
+        ? generateNextCode('DV', existingCodes, 3)
+        : svc.code;
+      existingCodes.push(code);
+      existingIds.add(docId);
+      existingNames.add(nameLower);
+
+      batch.set(doc(db, 'services', docId), {
+        clinicId: CLINIC_ID,
+        code,
+        name: svc.name,
+        description: svc.description,
+        defaultPriceVnd: 0,
+        durationMinutes: 30,
+        isActive: true,
+        createdBy: actorUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      writes += 1;
+    }
+
+    if (writes > 0) {
+      await batch.commit();
+    }
+  } catch (error) {
+    console.error('Không thể đồng bộ danh mục dịch vụ chuẩn:', error);
+  }
+}
+
 export async function ensureClinicMasterData(actorUid: string, actorName: string): Promise<void> {
   const settingsRef = doc(db, 'settings', 'clinic');
   try {
     const snap = await getDoc(settingsRef);
-    if (snap.exists()) return;
+    if (snap.exists()) {
+      await ensureStandardServices(actorUid);
+      return;
+    }
 
     const batch = writeBatch(db);
     const today = getVietnamDateIso();
@@ -165,22 +236,14 @@ export async function ensureClinicMasterData(actorUid: string, actorName: string
       });
     }
 
-    const defaultServices = [
-      { id: 'svc_acne', code: 'DV-001', name: 'Điều trị mụn', description: 'Khám da liễu và phác đồ điều trị mụn chuyên sâu chuẩn y khoa', defaultPriceVnd: 1500000, durationMinutes: 60 },
-      { id: 'svc_laser', code: 'DV-002', name: 'Laser', description: 'Điều trị sắc tố và trẻ hóa bề mặt da bằng công nghệ Laser y khoa', defaultPriceVnd: 2000000, durationMinutes: 60 },
-      { id: 'svc_skincare', code: 'DV-003', name: 'Chăm sóc da', description: 'Chăm sóc, phục hồi và cấp ẩm chuyên sâu cho da nhạy cảm', defaultPriceVnd: 3000000, durationMinutes: 60 },
-      { id: 'svc_rejuvenation', code: 'DV-004', name: 'Trẻ hóa da', description: 'Liệu trình nâng cơ, tăng sinh collagen và trẻ hóa toàn diện', defaultPriceVnd: 5000000, durationMinutes: 75 },
-      { id: 'svc_melasma', code: 'DV-005', name: 'Điều trị nám', description: 'Phác đồ đặc trị nám chân sâu kết hợp công nghệ cao và dược mỹ phẩm', defaultPriceVnd: 4500000, durationMinutes: 60 },
-      { id: 'svc_peel', code: 'DV-006', name: 'Peel da', description: 'Thay da sinh học y khoa làm đều màu và thu nhỏ lỗ chân lông', defaultPriceVnd: 2500000, durationMinutes: 45 },
-    ];
-    for (const svc of defaultServices) {
+    for (const svc of STANDARD_CLINIC_SERVICES) {
       batch.set(doc(db, 'services', svc.id), {
         clinicId: CLINIC_ID,
         code: svc.code,
         name: svc.name,
         description: svc.description,
-        defaultPriceVnd: svc.defaultPriceVnd,
-        durationMinutes: svc.durationMinutes,
+        defaultPriceVnd: 0,
+        durationMinutes: 30,
         isActive: true,
         createdBy: actorUid,
         createdAt: serverTimestamp(),
@@ -247,10 +310,8 @@ export async function updateCustomer(
       fullName: (updates.fullName ?? '').trim().slice(0, 150),
       phone: (updates.phone ?? '').trim().slice(0, 40),
       whatsapp: (updates.whatsapp ?? '').trim().slice(0, 40),
-      email: (updates.email ?? '').trim().slice(0, 200),
       nationality: (updates.nationality ?? '').trim().slice(0, 80),
       dateOfBirth: (updates.dateOfBirth ?? '').trim().slice(0, 20),
-      address: (updates.address ?? '').trim().slice(0, 300),
       notes: (updates.notes ?? '').trim().slice(0, 1000),
       updatedAt: serverTimestamp(),
     });
@@ -295,7 +356,7 @@ export async function createService(
       entityType: 'service',
       entityId: id,
       entityCode: data.code,
-      summary: `Thêm dịch vụ ${data.name} - giá mặc định ${Math.round(data.defaultPriceVnd).toLocaleString('vi-VN')} VND`,
+      summary: `Thêm dịch vụ ${data.name} (giá tự điền khi thực hiện)`,
       actorUid,
       actorName,
     });
@@ -383,6 +444,91 @@ export async function createAppointment(
   }
 }
 
+/**
+ * Atomically creates a new customer record and an appointment in one batch
+ * when staff manually types a brand-new customer name while booking.
+ */
+export async function createCustomerAndAppointment(
+  customerData: {
+    code: string;
+    fullName: string;
+    phone?: string;
+    nationality?: string;
+  },
+  appointmentData: Omit<
+    Appointment,
+    'id' | 'clinicId' | 'customerId' | 'customerCode' | 'customerName' | 'isDeleted' | 'createdBy' | 'createdAt' | 'updatedAt'
+  >,
+  actorUid: string,
+  actorName: string
+): Promise<{ customerId: string; appointmentId: string }> {
+  const customerId = makeDocId('cust');
+  const appointmentId = makeDocId('appt');
+  const cleanName = customerData.fullName.trim().slice(0, 150);
+  const cleanCustCode = customerData.code.trim().toUpperCase();
+  const cleanApptCode = appointmentData.code.trim().toUpperCase();
+  const batch = writeBatch(db);
+
+  try {
+    batch.set(doc(db, 'customers', customerId), {
+      clinicId: CLINIC_ID,
+      code: cleanCustCode,
+      fullName: cleanName,
+      phone: (customerData.phone ?? '').trim().slice(0, 40),
+      whatsapp: '',
+      email: '',
+      nationality: (customerData.nationality ?? 'Việt Nam').trim().slice(0, 80) || 'Việt Nam',
+      dateOfBirth: '',
+      address: '',
+      notes: '',
+      isDeleted: false,
+      createdBy: actorUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.set(doc(db, 'appointments', appointmentId), {
+      clinicId: CLINIC_ID,
+      code: cleanApptCode,
+      customerId,
+      customerCode: cleanCustCode.slice(0, 32),
+      customerName: cleanName,
+      serviceId: appointmentData.serviceId,
+      serviceName: appointmentData.serviceName.trim().slice(0, 150),
+      appointmentDate: appointmentData.appointmentDate,
+      startTime: appointmentData.startTime,
+      endTime: appointmentData.endTime,
+      durationMinutes: Math.max(5, Math.round(appointmentData.durationMinutes)),
+      providerName: appointmentData.providerName.trim().slice(0, 120),
+      estimatedPriceVnd: Math.max(0, Math.round(appointmentData.estimatedPriceVnd)),
+      status: appointmentData.status,
+      notes: (appointmentData.notes ?? '').trim().slice(0, 1000),
+      invoiceId: appointmentData.invoiceId ?? '',
+      conflictOverridden: Boolean(appointmentData.conflictOverridden),
+      isDeleted: false,
+      createdBy: actorUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+
+    await logAudit({
+      action: 'CREATE_APPOINTMENT',
+      entityType: 'appointment',
+      entityId: appointmentId,
+      entityCode: cleanApptCode,
+      summary: `Tạo nhanh khách ${cleanName} (${cleanCustCode}) và đặt lịch ${cleanApptCode} (${appointmentData.serviceName}) ngày ${appointmentData.appointmentDate} ${appointmentData.startTime}`,
+      actorUid,
+      actorName,
+    });
+
+    return { customerId, appointmentId };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `appointments/${appointmentId}`);
+  }
+}
+
 export async function updateAppointment(
   id: string,
   code: string,
@@ -399,12 +545,12 @@ export async function updateAppointment(
     | 'status'
     | 'notes'
     | 'conflictOverridden'
-  >,
+  > & { customerName?: string },
   actorUid: string,
   actorName: string
 ): Promise<void> {
   try {
-    await updateDoc(doc(db, 'appointments', id), {
+    const payload: Record<string, unknown> = {
       serviceId: data.serviceId,
       serviceName: data.serviceName.trim().slice(0, 150),
       appointmentDate: data.appointmentDate,
@@ -417,7 +563,11 @@ export async function updateAppointment(
       notes: (data.notes ?? '').trim().slice(0, 1000),
       conflictOverridden: Boolean(data.conflictOverridden),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (data.customerName && data.customerName.trim()) {
+      payload.customerName = data.customerName.trim().slice(0, 150);
+    }
+    await updateDoc(doc(db, 'appointments', id), payload);
     await logAudit({
       action: 'UPDATE_APPOINTMENT',
       entityType: 'appointment',

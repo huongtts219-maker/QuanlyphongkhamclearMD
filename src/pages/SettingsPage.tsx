@@ -245,19 +245,17 @@ export const SettingsPage: React.FC = () => {
       'Quốc tịch': c.nationality,
       'Số điện thoại': c.phone,
       'WhatsApp': c.whatsapp ?? '',
-      'Email': c.email ?? '',
       'Ngày sinh': c.dateOfBirth ?? '',
-      'Địa chỉ': c.address ?? '',
       'Ghi chú': c.notes ?? '',
     }));
     const apptRows = appointments.map((a) => ({
       'Mã LH': a.code,
       'Ngày hẹn': formatDateVn(a.appointmentDate),
-      'Giờ': `${a.startTime}-${a.endTime}`,
+      'Giờ hẹn': a.startTime,
       'Khách hàng': a.customerName,
       'Dịch vụ': a.serviceName,
       'Phụ trách': a.providerName,
-      'Giá dự kiến VND': a.estimatedPriceVnd,
+      'Giá dịch vụ VND': a.estimatedPriceVnd,
       'Trạng thái': a.status,
       'Ghi chú': a.notes ?? '',
     }));

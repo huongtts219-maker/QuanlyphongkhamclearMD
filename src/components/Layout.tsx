@@ -317,7 +317,7 @@ export const Layout: React.FC<{
                                   {appt.customerName}
                                 </span>
                                 <span className="font-mono-num text-xs font-semibold text-teal-800 shrink-0">
-                                  {appt.startTime} - {appt.endTime}
+                                  {appt.startTime}
                                 </span>
                               </div>
                               <p className="text-xs text-slate-500 mt-0.5 truncate">

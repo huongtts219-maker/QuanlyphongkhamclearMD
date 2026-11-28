@@ -18,6 +18,7 @@ import {
 import {
   completeAppointmentAndCreateInvoice,
   createAppointment,
+  createCustomerAndAppointment,
   NewPaymentLineInput,
   updateAppointment,
   updateAppointmentStatus,
@@ -37,12 +38,14 @@ import { EmptyState, Modal, SearchInput, StatusLabel } from '../components/ui/Co
 
 type CalendarViewMode = 'day' | 'week' | 'month';
 
+const INTERNAL_SLOT_MINUTES = 30;
+
 interface AppointmentFormState {
-  customerId: string;
+  customerName: string;
+  customerPhone: string;
   serviceId: string;
   appointmentDate: string;
   startTime: string;
-  durationMinutes: string;
   providerName: string;
   estimatedPriceVnd: string;
   notes: string;
@@ -86,13 +89,13 @@ export const AppointmentsPage: React.FC = () => {
   const [formOpen, setFormOpen] = useState(false);
   const [editingAppt, setEditingAppt] = useState<Appointment | null>(null);
   const [form, setForm] = useState<AppointmentFormState>({
-    customerId: '',
+    customerName: '',
+    customerPhone: '',
     serviceId: '',
     appointmentDate: getVietnamDateIso(),
     startTime: '09:00',
-    durationMinutes: '60',
     providerName: '',
-    estimatedPriceVnd: '0',
+    estimatedPriceVnd: '',
     notes: '',
   });
   const [overrideConflict, setOverrideConflict] = useState(false);
@@ -180,34 +183,39 @@ export const AppointmentsPage: React.FC = () => {
     }
   };
 
+  const matchedCustomer = useMemo(() => {
+    const clean = form.customerName.trim().toLowerCase();
+    if (!clean) return null;
+    return customers.find((c) => c.fullName.trim().toLowerCase() === clean) ?? null;
+  }, [customers, form.customerName]);
+
   // Live conflict check in Create/Edit modal
   const conflictCheck = useMemo(() => {
-    if (!formOpen || !form.customerId || !form.providerName || !form.appointmentDate || !form.startTime) {
+    if (!formOpen || !form.providerName || !form.appointmentDate || !form.startTime) {
       return { hasConflict: false, customerConflicts: [], providerConflicts: [] };
     }
-    const dur = Math.max(5, Math.round(Number(form.durationMinutes) || 60));
-    const endTime = addMinutesToTime(form.startTime, dur);
+    const endTime = addMinutesToTime(form.startTime, INTERNAL_SLOT_MINUTES);
     return detectAppointmentConflicts(appointments, {
       id: editingAppt?.id,
-      customerId: form.customerId,
+      customerId: editingAppt?.customerId ?? matchedCustomer?.id ?? '__new_customer__',
       providerName: form.providerName,
       appointmentDate: form.appointmentDate,
       startTime: form.startTime,
       endTime,
     });
-  }, [formOpen, form, appointments, editingAppt]);
+  }, [formOpen, form, appointments, editingAppt, matchedCustomer]);
 
   const openCreateModal = (presetDate?: string) => {
     const firstSvc = activeServices[0];
     setEditingAppt(null);
     setForm({
-      customerId: customers[0]?.id ?? '',
+      customerName: '',
+      customerPhone: '',
       serviceId: firstSvc?.id ?? '',
       appointmentDate: presetDate ?? anchorDate,
       startTime: '09:00',
-      durationMinutes: String(firstSvc?.durationMinutes ?? 60),
       providerName: providersList[0] ?? 'BS. Nguyễn Minh Anh',
-      estimatedPriceVnd: String(firstSvc?.defaultPriceVnd ?? 0),
+      estimatedPriceVnd: '',
       notes: '',
     });
     setOverrideConflict(false);
@@ -217,13 +225,13 @@ export const AppointmentsPage: React.FC = () => {
   const openEditModal = (appt: Appointment) => {
     setEditingAppt(appt);
     setForm({
-      customerId: appt.customerId,
+      customerName: appt.customerName,
+      customerPhone: '',
       serviceId: appt.serviceId,
       appointmentDate: appt.appointmentDate,
       startTime: appt.startTime,
-      durationMinutes: String(appt.durationMinutes),
       providerName: appt.providerName,
-      estimatedPriceVnd: String(appt.estimatedPriceVnd),
+      estimatedPriceVnd: appt.estimatedPriceVnd > 0 ? String(appt.estimatedPriceVnd) : '',
       notes: appt.notes ?? '',
     });
     setOverrideConflict(false);
@@ -231,12 +239,9 @@ export const AppointmentsPage: React.FC = () => {
   };
 
   const handleServiceSelect = (serviceId: string) => {
-    const svc = services.find((s) => s.id === serviceId);
     setForm((prev) => ({
       ...prev,
       serviceId,
-      durationMinutes: svc ? String(svc.durationMinutes) : prev.durationMinutes,
-      estimatedPriceVnd: svc ? String(svc.defaultPriceVnd) : prev.estimatedPriceVnd,
     }));
   };
 
@@ -244,17 +249,16 @@ export const AppointmentsPage: React.FC = () => {
     e.preventDefault();
     if (!profile) return;
 
-    const cust = customers.find((c) => c.id === form.customerId);
+    const cleanCustomerName = form.customerName.trim();
     const svc = services.find((s) => s.id === form.serviceId);
-    if (!cust || !svc) {
-      notify('error', 'Thiếu thông tin bắt buộc', 'Vui lòng chọn khách hàng và dịch vụ.');
+    if (!cleanCustomerName || !svc) {
+      notify('error', 'Thiếu thông tin bắt buộc', 'Vui lòng nhập tên khách hàng và chọn dịch vụ.');
       return;
     }
 
-    const duration = Math.max(5, Math.min(600, Math.round(Number(form.durationMinutes) || 60)));
-    const endTime = addMinutesToTime(form.startTime, duration);
+    const endTime = addMinutesToTime(form.startTime, INTERNAL_SLOT_MINUTES);
     if (timeToMinutes(endTime) <= timeToMinutes(form.startTime)) {
-      notify('error', 'Giờ kết thúc không hợp lệ');
+      notify('error', 'Giờ hẹn không hợp lệ');
       return;
     }
 
@@ -263,7 +267,7 @@ export const AppointmentsPage: React.FC = () => {
         notify(
           'error',
           'Không thể đặt lịch do trùng thời gian',
-          'Tài khoản của bạn chưa được cấp quyền xác nhận ngoại lệ trùng lịch. Vui lòng chọn khung giờ khác hoặc liên hệ Chủ phòng khám.'
+          'Tài khoản của bạn chưa được cấp quyền xác nhận ngoại lệ trùng lịch. Vui lòng chọn giờ khác hoặc liên hệ Chủ phòng khám.'
         );
         return;
       }
@@ -275,18 +279,19 @@ export const AppointmentsPage: React.FC = () => {
 
     setSaving(true);
     try {
-      const price = Math.max(0, Math.round(Number(form.estimatedPriceVnd) || 0));
+      const price = form.estimatedPriceVnd.trim() === '' ? 0 : Math.max(0, Math.round(Number(form.estimatedPriceVnd) || 0));
       if (editingAppt) {
         await updateAppointment(
           editingAppt.id,
           editingAppt.code,
           {
+            customerName: cleanCustomerName,
             serviceId: svc.id,
             serviceName: svc.name,
             appointmentDate: form.appointmentDate,
             startTime: form.startTime,
             endTime,
-            durationMinutes: duration,
+            durationMinutes: INTERNAL_SLOT_MINUTES,
             providerName: form.providerName,
             estimatedPriceVnd: price,
             status: editingAppt.status,
@@ -296,35 +301,67 @@ export const AppointmentsPage: React.FC = () => {
           profile.uid,
           profile.displayName
         );
-        notify('success', 'Đã cập nhật lịch hẹn', `${editingAppt.code} – ${cust.fullName}`);
+        notify('success', 'Đã cập nhật lịch hẹn', `${editingAppt.code} – ${cleanCustomerName}`);
       } else {
         const nextCode = generateNextCode(
           'LH',
           appointments.map((a) => a.code)
         );
-        await createAppointment(
-          {
-            code: nextCode,
-            customerId: cust.id,
-            customerCode: cust.code,
-            customerName: cust.fullName,
-            serviceId: svc.id,
-            serviceName: svc.name,
-            appointmentDate: form.appointmentDate,
-            startTime: form.startTime,
-            endTime,
-            durationMinutes: duration,
-            providerName: form.providerName,
-            estimatedPriceVnd: price,
-            status: 'booked',
-            notes: form.notes,
-            invoiceId: '',
-            conflictOverridden: conflictCheck.hasConflict && overrideConflict,
-          },
-          profile.uid,
-          profile.displayName
-        );
-        notify('success', 'Đã tạo lịch hẹn mới', `${nextCode} – ${cust.fullName} (${formatDateVn(form.appointmentDate)} ${form.startTime})`);
+        if (matchedCustomer) {
+          await createAppointment(
+            {
+              code: nextCode,
+              customerId: matchedCustomer.id,
+              customerCode: matchedCustomer.code,
+              customerName: matchedCustomer.fullName,
+              serviceId: svc.id,
+              serviceName: svc.name,
+              appointmentDate: form.appointmentDate,
+              startTime: form.startTime,
+              endTime,
+              durationMinutes: INTERNAL_SLOT_MINUTES,
+              providerName: form.providerName,
+              estimatedPriceVnd: price,
+              status: 'booked',
+              notes: form.notes,
+              invoiceId: '',
+              conflictOverridden: conflictCheck.hasConflict && overrideConflict,
+            },
+            profile.uid,
+            profile.displayName
+          );
+        } else {
+          const nextCustCode = generateNextCode(
+            'KH',
+            customers.map((c) => c.code)
+          );
+          await createCustomerAndAppointment(
+            {
+              code: nextCustCode,
+              fullName: cleanCustomerName,
+              phone: form.customerPhone.trim(),
+              nationality: 'Việt Nam',
+            },
+            {
+              code: nextCode,
+              serviceId: svc.id,
+              serviceName: svc.name,
+              appointmentDate: form.appointmentDate,
+              startTime: form.startTime,
+              endTime,
+              durationMinutes: INTERNAL_SLOT_MINUTES,
+              providerName: form.providerName,
+              estimatedPriceVnd: price,
+              status: 'booked',
+              notes: form.notes,
+              invoiceId: '',
+              conflictOverridden: conflictCheck.hasConflict && overrideConflict,
+            },
+            profile.uid,
+            profile.displayName
+          );
+        }
+        notify('success', 'Đã tạo lịch hẹn mới', `${nextCode} – ${cleanCustomerName} (${formatDateVn(form.appointmentDate)} ${form.startTime})`);
       }
       setFormOpen(false);
     } catch {
@@ -383,7 +420,7 @@ export const AppointmentsPage: React.FC = () => {
     setDraftPayments([
       {
         id: 'line_1',
-        amountOriginal: String(Math.round(appt.estimatedPriceVnd)),
+        amountOriginal: appt.estimatedPriceVnd > 0 ? String(Math.round(appt.estimatedPriceVnd)) : '',
         currencyCode: 'VND',
         exchangeRateToVnd: '1',
         paymentMethodId: activeMethods[0]?.id ?? 'pm_cash',
@@ -637,11 +674,11 @@ export const AppointmentsPage: React.FC = () => {
                   <thead>
                     <tr className="border-b border-slate-200 bg-[#F8FAFA] text-xs font-semibold text-slate-600">
                       <th className="py-3 px-4">Mã LH</th>
-                      <th className="py-3 px-4">Khung giờ</th>
+                      <th className="py-3 px-4">Giờ hẹn</th>
                       <th className="py-3 px-4">Khách hàng</th>
                       <th className="py-3 px-4">Dịch vụ</th>
                       <th className="py-3 px-4">Bác sĩ / KTV</th>
-                      <th className="py-3 px-4 text-right">Giá dự kiến</th>
+                      <th className="py-3 px-4 text-right">Giá dịch vụ</th>
                       <th className="py-3 px-4">Trạng thái</th>
                       <th className="py-3 px-4 text-right">Thao tác</th>
                     </tr>
@@ -656,8 +693,7 @@ export const AppointmentsPage: React.FC = () => {
                             {a.code}
                           </td>
                           <td className="py-3.5 px-4 font-mono-num text-xs font-semibold text-slate-900 whitespace-nowrap">
-                            {a.startTime} – {a.endTime}
-                            <span className="text-slate-400 font-normal ml-1">({a.durationMinutes}p)</span>
+                            {a.startTime}
                           </td>
                           <td className="py-3.5 px-4">
                             <p className="font-semibold text-slate-900">{a.customerName}</p>
@@ -666,7 +702,7 @@ export const AppointmentsPage: React.FC = () => {
                           <td className="py-3.5 px-4 text-slate-800 whitespace-nowrap">{a.serviceName}</td>
                           <td className="py-3.5 px-4 text-slate-600 text-xs whitespace-nowrap">{a.providerName}</td>
                           <td className="py-3.5 px-4 text-right font-mono-num text-slate-900 whitespace-nowrap">
-                            {formatVnd(a.estimatedPriceVnd)}
+                            {a.estimatedPriceVnd > 0 ? formatVnd(a.estimatedPriceVnd) : <span className="text-xs text-slate-400 font-sans">Tự nhập</span>}
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap">
                             {canUpdateStatus && !locked ? (
@@ -773,7 +809,7 @@ export const AppointmentsPage: React.FC = () => {
                             className={`w-full text-left p-2 rounded-lg border text-xs transition-colors cursor-pointer ${meta.surfaceClass} ${meta.borderClass}`}
                           >
                             <p className={`font-mono-num font-semibold ${meta.textClass}`}>
-                              {a.startTime}–{a.endTime}
+                              {a.startTime}
                             </p>
                             <p className="font-semibold text-slate-900 truncate mt-0.5">{a.customerName}</p>
                             <p className="text-slate-600 truncate">{a.serviceName}</p>
@@ -908,22 +944,42 @@ export const AppointmentsPage: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Khách hàng *</label>
-              <select
+              <label className="block text-sm font-medium text-slate-700 mb-1">Tên khách hàng *</label>
+              <input
+                type="text"
+                list="existing-customers-list"
                 required
-                disabled={Boolean(editingAppt)}
-                value={form.customerId}
-                onChange={(e) => setForm({ ...form, customerId: e.target.value })}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg bg-white disabled:bg-slate-50 focus:outline-none focus:border-teal-600"
-              >
-                <option value="">-- Chọn khách hàng --</option>
+                value={form.customerName}
+                onChange={(e) => setForm({ ...form, customerName: e.target.value })}
+                placeholder="Nhập họ tên khách hàng..."
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+              />
+              <datalist id="existing-customers-list">
                 {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} – {c.fullName} ({c.nationality})
-                  </option>
+                  <option key={c.id} value={c.fullName} />
                 ))}
-              </select>
+              </datalist>
+              {!editingAppt && form.customerName.trim().length > 0 && !matchedCustomer && (
+                <p className="text-[11px] text-teal-700 mt-1">
+                  Khách mới — hệ thống sẽ tự động tạo hồ sơ khách hàng khi lưu lịch hẹn.
+                </p>
+              )}
             </div>
+
+            {!editingAppt && !matchedCustomer && (
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Số điện thoại (không bắt buộc)
+                </label>
+                <input
+                  type="text"
+                  value={form.customerPhone}
+                  onChange={(e) => setForm({ ...form, customerPhone: e.target.value })}
+                  placeholder="VD: +84 901 234 567"
+                  className="w-full px-3.5 py-2.5 text-sm font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                />
+              </div>
+            )}
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Dịch vụ *</label>
@@ -936,7 +992,7 @@ export const AppointmentsPage: React.FC = () => {
                 <option value="">-- Chọn dịch vụ --</option>
                 {activeServices.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} ({formatVnd(s.defaultPriceVnd)})
+                    {s.name}
                   </option>
                 ))}
               </select>
@@ -953,29 +1009,15 @@ export const AppointmentsPage: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Giờ bắt đầu *</label>
-                <input
-                  type="time"
-                  required
-                  value={form.startTime}
-                  onChange={(e) => setForm({ ...form, startTime: e.target.value })}
-                  className="w-full px-3 py-2.5 text-sm font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Thời lượng (phút)</label>
-                <input
-                  type="number"
-                  min={5}
-                  max={600}
-                  step={5}
-                  value={form.durationMinutes}
-                  onChange={(e) => setForm({ ...form, durationMinutes: e.target.value })}
-                  className="w-full px-3 py-2.5 text-sm font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
-                />
-              </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Giờ hẹn *</label>
+              <input
+                type="time"
+                required
+                value={form.startTime}
+                onChange={(e) => setForm({ ...form, startTime: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+              />
             </div>
 
             <div>
@@ -997,13 +1039,14 @@ export const AppointmentsPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Giá dịch vụ dự kiến (VND)</label>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Giá tiền (VND) – tự điền</label>
               <input
                 type="number"
                 min={0}
                 step={50000}
                 value={form.estimatedPriceVnd}
                 onChange={(e) => setForm({ ...form, estimatedPriceVnd: e.target.value })}
+                placeholder="Tự nhập giá tiền (để trống nếu nhập sau)"
                 className="w-full px-3.5 py-2.5 text-sm font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
               />
             </div>
@@ -1087,9 +1130,9 @@ export const AppointmentsPage: React.FC = () => {
                       {
                         serviceId: svc.id,
                         serviceName: svc.name,
-                        unitPriceVnd: svc.defaultPriceVnd,
+                        unitPriceVnd: 0,
                         quantity: 1,
-                        lineTotalVnd: svc.defaultPriceVnd,
+                        lineTotalVnd: 0,
                       },
                     ]);
                   }}
@@ -1114,8 +1157,6 @@ export const AppointmentsPage: React.FC = () => {
                                     ...row,
                                     serviceId: svc.id,
                                     serviceName: svc.name,
-                                    unitPriceVnd: svc.defaultPriceVnd,
-                                    lineTotalVnd: svc.defaultPriceVnd * row.quantity,
                                   }
                                 : row
                             )
@@ -1135,7 +1176,7 @@ export const AppointmentsPage: React.FC = () => {
                         type="number"
                         min={0}
                         step={50000}
-                        value={item.unitPriceVnd}
+                        value={item.unitPriceVnd === 0 ? '' : item.unitPriceVnd}
                         onChange={(e) => {
                           const price = Math.max(0, Math.round(Number(e.target.value) || 0));
                           setCompleteItems((prev) =>
@@ -1145,7 +1186,7 @@ export const AppointmentsPage: React.FC = () => {
                           );
                         }}
                         className="w-full px-2.5 py-2 text-xs font-mono-num bg-white border border-slate-200 rounded-md"
-                        placeholder="Đơn giá VND"
+                        placeholder="Tự nhập giá VND"
                       />
                     </div>
                     <div className="col-span-3 sm:col-span-2">

@@ -521,7 +521,7 @@ service cloud.firestore {
           (existing().status != 'completed' && hasPerm('canEditAppointment') &&
             (!incoming().conflictOverridden || hasPerm('canOverrideConflict')) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'serviceId', 'serviceName', 'appointmentDate', 'startTime', 'endTime',
+              'customerName', 'serviceId', 'serviceName', 'appointmentDate', 'startTime', 'endTime',
               'durationMinutes', 'providerName', 'estimatedPriceVnd', 'status', 'notes', 'conflictOverridden', 'updatedAt'
             ]))
         );

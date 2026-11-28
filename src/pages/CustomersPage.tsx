@@ -33,10 +33,8 @@ interface CustomerFormState {
   fullName: string;
   phone: string;
   whatsapp: string;
-  email: string;
   nationality: string;
   dateOfBirth: string;
-  address: string;
   notes: string;
 }
 
@@ -44,10 +42,8 @@ const EMPTY_FORM: CustomerFormState = {
   fullName: '',
   phone: '',
   whatsapp: '',
-  email: '',
   nationality: 'Mỹ',
   dateOfBirth: '',
-  address: '',
   notes: '',
 };
 
@@ -106,7 +102,6 @@ export const CustomersPage: React.FC = () => {
         return (
           c.fullName.toLowerCase().includes(q) ||
           c.code.toLowerCase().includes(q) ||
-          (c.email ?? '').toLowerCase().includes(q) ||
           c.nationality.toLowerCase().includes(q) ||
           (qPhone.length >= 2 &&
             (normalizePhone(c.phone).includes(qPhone) || normalizePhone(c.whatsapp).includes(qPhone)))
@@ -119,18 +114,16 @@ export const CustomersPage: React.FC = () => {
   const potentialDuplicates = useMemo(() => {
     const normPhone = normalizePhone(form.phone);
     const normWa = normalizePhone(form.whatsapp);
-    const normEmail = form.email.trim().toLowerCase();
     const normName = form.fullName.trim().toLowerCase();
 
-    if (!normPhone && !normWa && !normEmail && normName.length < 3) return [];
+    if (!normPhone && !normWa && normName.length < 3) return [];
 
     return customers.filter((c) => {
       if (editingCustomer && c.id === editingCustomer.id) return false;
       const phoneMatch = normPhone.length >= 6 && normalizePhone(c.phone) === normPhone;
       const waMatch = normWa.length >= 6 && normalizePhone(c.whatsapp) === normWa;
-      const emailMatch = normEmail.length >= 5 && (c.email ?? '').trim().toLowerCase() === normEmail;
       const nameMatch = normName.length >= 4 && c.fullName.trim().toLowerCase() === normName;
-      return phoneMatch || waMatch || emailMatch || nameMatch;
+      return phoneMatch || waMatch || nameMatch;
     });
   }, [customers, form, editingCustomer]);
 
@@ -147,10 +140,8 @@ export const CustomersPage: React.FC = () => {
       fullName: customer.fullName,
       phone: customer.phone,
       whatsapp: customer.whatsapp ?? '',
-      email: customer.email ?? '',
       nationality: customer.nationality,
       dateOfBirth: customer.dateOfBirth ?? '',
-      address: customer.address ?? '',
       notes: customer.notes ?? '',
     });
     setDuplicateAcknowledged(false);
@@ -164,8 +155,8 @@ export const CustomersPage: React.FC = () => {
       notify('error', 'Thiếu họ và tên', 'Vui lòng nhập họ và tên khách hàng.');
       return;
     }
-    if (!form.phone.trim() && !form.whatsapp.trim() && !form.email.trim()) {
-      notify('error', 'Thiếu thông tin liên hệ', 'Cần nhập ít nhất Số điện thoại, WhatsApp hoặc Email.');
+    if (!form.phone.trim() && !form.whatsapp.trim()) {
+      notify('error', 'Thiếu thông tin liên hệ', 'Cần nhập ít nhất Số điện thoại hoặc WhatsApp.');
       return;
     }
     if (!form.nationality.trim()) {
@@ -234,7 +225,7 @@ export const CustomersPage: React.FC = () => {
           <SearchInput
             value={search}
             onChange={setSearch}
-            placeholder="Tìm theo họ tên, SĐT, WhatsApp, email, mã KH..."
+            placeholder="Tìm theo họ tên, SĐT, WhatsApp, mã KH..."
             className="flex-1"
           />
           <select
@@ -281,7 +272,6 @@ export const CustomersPage: React.FC = () => {
                   <th className="py-3 px-4">Họ và tên</th>
                   <th className="py-3 px-4">Quốc tịch</th>
                   <th className="py-3 px-4">Điện thoại / WhatsApp</th>
-                  <th className="py-3 px-4">Email</th>
                   <th className="py-3 px-4 text-right">Tổng dịch vụ</th>
                   <th className="py-3 px-4 text-right">Còn nợ</th>
                   <th className="py-3 px-4 text-right">Thao tác</th>
@@ -311,7 +301,6 @@ export const CustomersPage: React.FC = () => {
                           <div className="text-slate-400">WA: {c.whatsapp}</div>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600">{c.email || '—'}</td>
                       <td className="py-3 px-4 text-right font-mono-num text-slate-900 whitespace-nowrap">
                         {formatVnd(fin?.totalBilled ?? 0)}
                       </td>
@@ -369,7 +358,7 @@ export const CustomersPage: React.FC = () => {
                   <ul className="mt-1.5 space-y-1 list-disc list-inside">
                     {potentialDuplicates.map((dup) => (
                       <li key={dup.id}>
-                        <strong>{dup.code}</strong> – {dup.fullName} ({dup.nationality}) · SĐT: {dup.phone || '—'} · Email: {dup.email || '—'}
+                        <strong>{dup.code}</strong> – {dup.fullName} ({dup.nationality}) · SĐT: {dup.phone || '—'}
                       </li>
                     ))}
                   </ul>
@@ -449,21 +438,7 @@ export const CustomersPage: React.FC = () => {
               />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Email</label>
-              <input
-                type="email"
-                value={form.email}
-                onChange={(e) => {
-                  setForm({ ...form, email: e.target.value });
-                  setDuplicateAcknowledged(false);
-                }}
-                placeholder="customer@email.com"
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
-              />
-            </div>
-
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-sm font-medium text-slate-700 mb-1">Ngày sinh (không bắt buộc)</label>
               <input
                 type="date"
@@ -472,17 +447,6 @@ export const CustomersPage: React.FC = () => {
                 className="w-full px-3.5 py-2.5 text-sm font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
               />
             </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Địa chỉ (không bắt buộc)</label>
-            <input
-              type="text"
-              value={form.address}
-              onChange={(e) => setForm({ ...form, address: e.target.value })}
-              placeholder="Địa chỉ lưu trú hoặc nơi ở hiện tại"
-              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
-            />
           </div>
 
           <div>
@@ -541,18 +505,10 @@ export const CustomersPage: React.FC = () => {
                   <span className="font-mono-num text-slate-900">{viewingCustomer.whatsapp || '—'}</span>
                 </div>
                 <div>
-                  <span className="text-xs text-slate-400 block">Email</span>
-                  <span className="text-slate-900">{viewingCustomer.email || '—'}</span>
-                </div>
-                <div>
                   <span className="text-xs text-slate-400 block">Ngày sinh</span>
                   <span className="font-mono-num text-slate-900">
                     {viewingCustomer.dateOfBirth ? formatDateVn(viewingCustomer.dateOfBirth) : '—'}
                   </span>
-                </div>
-                <div className="sm:col-span-2">
-                  <span className="text-xs text-slate-400 block">Địa chỉ</span>
-                  <span className="text-slate-800">{viewingCustomer.address || '—'}</span>
                 </div>
                 {viewingCustomer.notes && (
                   <div className="sm:col-span-2">
@@ -614,7 +570,7 @@ export const CustomersPage: React.FC = () => {
                           <tr key={a.id}>
                             <td className="py-2 px-3 font-mono-num font-semibold text-teal-800">{a.code}</td>
                             <td className="py-2 px-3 font-mono-num">
-                              {formatDateVn(a.appointmentDate)} · {a.startTime}–{a.endTime}
+                              {formatDateVn(a.appointmentDate)} · {a.startTime}
                             </td>
                             <td className="py-2 px-3 text-slate-900 font-medium">{a.serviceName}</td>
                             <td className="py-2 px-3 text-slate-600">{a.providerName}</td>

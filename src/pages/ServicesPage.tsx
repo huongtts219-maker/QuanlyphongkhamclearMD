@@ -2,23 +2,19 @@ import React, { useMemo, useState } from 'react';
 import { Eye, EyeOff, Pencil, Plus } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import { ServiceItem } from '../types';
-import { createService, updateService } from '../services/clinicDb';
-import { formatVnd, generateNextCode } from '../utils/finance';
+import { createService, STANDARD_CLINIC_SERVICES, updateService } from '../services/clinicDb';
+import { generateNextCode } from '../utils/finance';
 import { EmptyState, Modal, SearchInput, StatusLabel } from '../components/ui/CommonUI';
 
 interface ServiceFormState {
   name: string;
   description: string;
-  defaultPriceVnd: string;
-  durationMinutes: string;
   isActive: boolean;
 }
 
 const EMPTY_SERVICE: ServiceFormState = {
   name: '',
   description: '',
-  defaultPriceVnd: '2000000',
-  durationMinutes: '60',
   isActive: true,
 };
 
@@ -58,8 +54,6 @@ export const ServicesPage: React.FC = () => {
     setForm({
       name: svc.name,
       description: svc.description ?? '',
-      defaultPriceVnd: String(svc.defaultPriceVnd),
-      durationMinutes: String(svc.durationMinutes),
       isActive: svc.isActive,
     });
     setModalOpen(true);
@@ -68,18 +62,8 @@ export const ServicesPage: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !isOwner) return;
-    const price = Math.round(Number(form.defaultPriceVnd));
-    const duration = Math.round(Number(form.durationMinutes));
     if (!form.name.trim()) {
       notify('error', 'Thiếu tên dịch vụ');
-      return;
-    }
-    if (!Number.isFinite(price) || price < 0) {
-      notify('error', 'Giá mặc định không hợp lệ');
-      return;
-    }
-    if (!Number.isFinite(duration) || duration < 5) {
-      notify('error', 'Thời lượng phải từ 5 phút trở lên');
       return;
     }
 
@@ -92,14 +76,14 @@ export const ServicesPage: React.FC = () => {
           {
             name: form.name,
             description: form.description,
-            defaultPriceVnd: price,
-            durationMinutes: duration,
+            defaultPriceVnd: 0,
+            durationMinutes: editing.durationMinutes || 30,
             isActive: form.isActive,
           },
           profile.uid,
           profile.displayName
         );
-        notify('success', 'Đã cập nhật dịch vụ', `${form.name} (không làm thay đổi hóa đơn cũ)`);
+        notify('success', 'Đã cập nhật dịch vụ', form.name);
       } else {
         const nextCode = generateNextCode(
           'DV',
@@ -111,8 +95,8 @@ export const ServicesPage: React.FC = () => {
             code: nextCode,
             name: form.name,
             description: form.description,
-            defaultPriceVnd: price,
-            durationMinutes: duration,
+            defaultPriceVnd: 0,
+            durationMinutes: 30,
             isActive: form.isActive,
           },
           profile.uid,
@@ -145,8 +129,8 @@ export const ServicesPage: React.FC = () => {
         {
           name: svc.name,
           description: svc.description ?? '',
-          defaultPriceVnd: svc.defaultPriceVnd,
-          durationMinutes: svc.durationMinutes,
+          defaultPriceVnd: 0,
+          durationMinutes: svc.durationMinutes || 30,
           isActive: !svc.isActive,
         },
         profile.uid,
@@ -203,13 +187,13 @@ export const ServicesPage: React.FC = () => {
       </div>
 
       <p className="text-xs text-slate-500">
-        Giá dịch vụ tại đây là giá niêm yết mặc định và có thể điều chỉnh linh hoạt cho từng khách khi lập hóa đơn. Thay đổi bảng giá không làm thay đổi các hóa đơn đã phát sinh trước đó.
+        Giá tiền của tất cả dịch vụ để ở chế độ <strong>tự điền tay</strong> (không cố định giá mặc định) khi đặt lịch hoặc lập hóa đơn cho từng khách hàng.
       </p>
 
       {filtered.length === 0 ? (
         <EmptyState
           title="Chưa có dịch vụ nào phù hợp"
-          description="Thêm các dịch vụ da liễu (Laser, Điều trị mụn, Chăm sóc da, Điều trị nám, Peel da...) để sử dụng khi đặt lịch."
+          description="Thêm các dịch vụ da liễu (Khám da liễu, Điều trị mụn, Khám rụng tóc, Bắn Laser, Đốt nốt ruồi, Tiêm filler, Dịch vụ khác...) để chọn khi đặt lịch."
           actionLabel={isOwner ? 'Thêm dịch vụ mới' : undefined}
           onAction={isOwner ? openCreate : undefined}
         />
@@ -222,8 +206,7 @@ export const ServicesPage: React.FC = () => {
                   <th className="py-3 px-4">Mã DV</th>
                   <th className="py-3 px-4">Tên dịch vụ</th>
                   <th className="py-3 px-4">Mô tả</th>
-                  <th className="py-3 px-4 text-right">Thời lượng</th>
-                  <th className="py-3 px-4 text-right">Giá mặc định (VND)</th>
+                  <th className="py-3 px-4">Giá dịch vụ</th>
                   <th className="py-3 px-4">Trạng thái</th>
                   {isOwner && <th className="py-3 px-4 text-right">Thao tác</th>}
                 </tr>
@@ -240,11 +223,8 @@ export const ServicesPage: React.FC = () => {
                     <td className="py-3.5 px-4 text-xs text-slate-600 max-w-md">
                       {svc.description || '—'}
                     </td>
-                    <td className="py-3.5 px-4 text-right font-mono-num text-xs text-slate-600 whitespace-nowrap">
-                      {svc.durationMinutes} phút
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
-                      {formatVnd(svc.defaultPriceVnd)}
+                    <td className="py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap">
+                      Tự điền khi thực hiện
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <StatusLabel
@@ -287,9 +267,33 @@ export const ServicesPage: React.FC = () => {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editing ? `Chỉnh sửa dịch vụ (${editing.code})` : 'Thêm dịch vụ mới'}
-        subtitle="Thiết lập giá niêm yết mặc định bằng VND"
+        subtitle="Giá tiền sẽ được nhân viên tự điền tay khi đặt lịch hoặc lập hóa đơn"
       >
         <form onSubmit={handleSave} className="space-y-4">
+          {!editing && (
+            <div>
+              <p className="text-xs font-medium text-slate-600 mb-2">Chọn nhanh loại dịch vụ phổ biến:</p>
+              <div className="flex flex-wrap gap-1.5">
+                {STANDARD_CLINIC_SERVICES.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        name: preset.name,
+                        description: preset.description,
+                      }))
+                    }
+                    className="px-2.5 py-1.5 text-xs font-medium text-teal-900 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-md transition-colors cursor-pointer"
+                  >
+                    {preset.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Tên dịch vụ *</label>
             <input
@@ -297,37 +301,9 @@ export const ServicesPage: React.FC = () => {
               required
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="VD: Laser Pico, Điều trị mụn, Chăm sóc da..."
+              placeholder="VD: Khám da liễu, Điều trị mụn, Khám rụng tóc, Bắn Laser, Đốt nốt ruồi, Tiêm filler..."
               className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
             />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Giá mặc định (VND) *</label>
-              <input
-                type="number"
-                min={0}
-                step={50000}
-                required
-                value={form.defaultPriceVnd}
-                onChange={(e) => setForm({ ...form, defaultPriceVnd: e.target.value })}
-                className="w-full px-3.5 py-2.5 text-sm font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Thời lượng dự kiến (phút) *</label>
-              <input
-                type="number"
-                min={5}
-                max={600}
-                step={5}
-                required
-                value={form.durationMinutes}
-                onChange={(e) => setForm({ ...form, durationMinutes: e.target.value })}
-                className="w-full px-3.5 py-2.5 text-sm font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
-              />
-            </div>
           </div>
 
           <div>
